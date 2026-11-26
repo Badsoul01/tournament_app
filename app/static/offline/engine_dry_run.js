@@ -15,9 +15,11 @@ const ENGINE_FILES = [
 
 // Keep a separate, explicit copy of engine sources in Cache Storage.
 // This avoids relying on browser HTTP cache or on a network fetch while offline.
-// Bump alongside SHELL in sw.js so updated Python sources do not reuse
-// an old versioned cache. No local SQLite/IndexedDB data is changed.
-const ENGINE_SOURCE_CACHE = "st-offline-flask-engine-v3";
+// Verze Python cache je odvozena od stejneho release.js jako SW.
+// Zmena PWA_RELEASE vytvori novou engine cache automaticky.
+// SQLite a IndexedDB zustavaji beze zmeny.
+if (!self.PWA_RELEASE) throw new Error("Chybi release.js: verze offline PWA neni definovana");
+const ENGINE_SOURCE_CACHE = "st-offline-flask-engine-" + self.PWA_RELEASE;
 
 async function cachedPythonSource(file) {
  const path = file.startsWith("real_tournament/")
