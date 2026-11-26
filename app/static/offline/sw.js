@@ -47,6 +47,8 @@ self.addEventListener("activate", (event) => {
         await caches.delete(name);
       }
     }
+    // Python engine caches are pruned by ensureEngineFiles(), only after
+    // the new version's Python sources have loaded successfully.
     await self.clients.claim();
   })());
 });

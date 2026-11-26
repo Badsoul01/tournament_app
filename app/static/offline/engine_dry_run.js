@@ -41,11 +41,28 @@ async function cachedPythonSource(file) {
   return await response.text();
 }
 
+// Delete only outdated Python source caches after ALL current files are loaded.
+// Do not touch shell/runtime caches, IndexedDB, SQLite or queued operations.
+async function pruneOldEngineCaches() {
+  const keys = await caches.keys();
+  for (const key of keys) {
+    if (/^st-offline-flask-engine-v\d+$/.test(key) && key !== ENGINE_SOURCE_CACHE) {
+      await caches.delete(key);
+    }
+  }
+}
+
 async function ensureEngineFiles(py) {
   for (const file of ENGINE_FILES) {
     const code = await cachedPythonSource(file);
     const target = "/home/pyodide/" + file;
     py.FS.mkdirTree(target.substring(0, target.lastIndexOf("/")));
     py.FS.writeFile(target, code);
+  }
+  // Cleanup is optional: never break offline startup if storage cleanup fails.
+  try {
+    await pruneOldEngineCaches();
+  } catch (err) {
+    console.warn("Old PWA engine caches could not be removed:", err);
   }
 }
