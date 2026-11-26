@@ -73,6 +73,7 @@ def offline_asset(filename):
         'offline_playoff_live.css', 'offline_results_live.js',
         'offline_results_live.css', 'manifest.webmanifest',
         'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
+        'release.js',
     }:
         abort(404)
     response = send_from_directory(_asset_dir(), filename)
