@@ -1,5 +1,7 @@
 "use strict";
-const SHELL = "st-offline-flask-shell-pwa-v8";
+// Bump SHELL for EVERY deployment of offline assets. Updating sw.js makes
+// the browser download and install the new, internally consistent release.
+const SHELL = "st-offline-flask-shell-pwa-v9";
 const RUNTIME = "st-offline-flask-runtime-v1";
 const CORE = ["./", "./index.html", "./app.js", "./style.css", "./live_style.css", "./live_perchanment.css", "./live_nav.css", "./live_tournament.css", "./offline_live_adapter.css", "./sw.js",
   "./engine_dry_run.js", "./engine_dry_run.py", "./real_match.js", "./real_match.py", './real_match_edit.py',
@@ -12,17 +14,23 @@ const EXTERNAL = new Set(["cdn.jsdelivr.net", "cdn.pyodide.org", "files.pythonho
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(SHELL);
-    await cache.addAll(CORE);
-    await self.skipWaiting();
+    // Force fresh download of every asset; if any fetch fails, the new worker
+    // does not install and the previous offline shell remains usable.
+    await cache.addAll(CORE.map((path) => new Request(new URL(path, self.registration.scope), {
+      cache: "no-store"
+    })));
+    // Do not skipWaiting: don't replace the SW of an already open tournament.
+    // Browser activates this release after controlled tabs are closed.
   })());
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
-    // Clean only caches owned by this new Flask offline integration.
+    // Retain runtime and ALL engine-source caches. Old tabs may still be
+    // preparing Python, and IndexedDB/queued results must never be touched.
+    // Delete only older shells after the browser activates this release.
     for (const name of await caches.keys()) {
-      if (name.startsWith("st-offline-flask-") &&
-          ![SHELL, RUNTIME, "st-offline-flask-engine-v1"].includes(name)) {
+      if (name.startsWith("st-offline-flask-shell-") && name !== SHELL) {
         await caches.delete(name);
       }
     }
@@ -42,40 +50,19 @@ self.addEventListener("fetch", (event) => {
   event.respondWith((async () => {
     const cache = await caches.open(local ? SHELL : RUNTIME);
     if (local && event.request.mode === "navigate") {
-      try {
-        const response = await fetch(event.request);
-        if (response.ok) await cache.put(event.request, response.clone());
-        return response;
-      } catch (error) {
-        const hit = await cache.match(event.request) || await cache.match("./index.html");
-        if (hit) return hit;
-        throw error;
-      }
+      // Serve this release's HTML to match its JS/CSS/Python files.
+      // No network-first navigation: the server may already have a newer
+      // index.html while this client is still controlled by an older worker.
+      const hit = await cache.match("./index.html");
+      if (hit) return hit;
+      return fetch(event.request);
     }
-    // Vlastní JavaScript aktualizujeme online,
-    // při výpadku internetu použijeme cache.
-    if (local && url.pathname.endsWith(".js")) {
-      try {
-        const response = await fetch(event.request, {
-          cache: "no-store"
-        });
-
-        if (response.ok) {
-            try {
-                await cache.put(event.request, response.clone());
-            } catch (err) {
-                console.warn("SW: Cache storage failed", err);
-            }
-        }
-
-        return response;
-      } catch (error) {
-        const cached =
-            await cache.match(event.request) ||
-            await cache.match(url.origin + url.pathname);
-        if (cached) return cached;
-        throw error;
-      }
+    if (local) {
+      // Local release assets stay pinned to the installed SW version.
+      // HTML uses ?v= on some files while CORE lists bare URLs.
+      const hit = await cache.match(event.request, { ignoreSearch: true });
+      if (hit) return hit;
+      // Unlisted local files can still load (and be cached) normally.
     }
     const hit = await cache.match(event.request);
     if (hit) return hit;

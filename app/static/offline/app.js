@@ -440,6 +440,12 @@ async function registerServiceWorker() {
   if (!("serviceWorker" in navigator)) throw new Error("Service Worker není podporován");
   if (!isSecureContext) throw new Error("Použij HTTPS nebo localhost/127.0.0.1");
   const registration = await navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" });
+  // Check for a new sw.js on each online launch, even if the registration is old.
+  // A new release installs in the background and waits for existing tabs to close.
+  if (navigator.onLine) {
+    try { await registration.update(); }
+    catch (err) { console.warn("PWA: kontrola aktualizace selhala; pokračuji offline.", err); }
+  }
   await navigator.serviceWorker.ready;
   return registration;
 }
