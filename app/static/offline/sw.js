@@ -53,6 +53,31 @@ self.addEventListener("activate", (event) => {
   })());
 });
 
+// Activate only on an explicit request from a page during its initial load.
+// Do not take control away from another open tournament tab.
+self.addEventListener("message", (event) => {
+  if (event.data?.type !== "PWA_ACTIVATE_AT_STARTUP") return;
+  event.waitUntil((async () => {
+    const sender = event.source;
+    const reply = (result) => sender?.postMessage({
+      type: "PWA_ACTIVATE_AT_STARTUP_RESULT", result,
+      requestId: event.data.requestId
+    });
+    const clients = await self.clients.matchAll({
+      type: "window", includeUncontrolled: true
+    });
+    const ownScope = self.registration.scope;
+    const ownClients = clients.filter((client) => client.url.startsWith(ownScope));
+    // If another window/tab/PWA instance exists, defer activation.
+    if (!sender?.id || ownClients.length !== 1 || ownClients[0].id !== sender.id) {
+      reply("deferred-other-client");
+      return;
+    }
+    reply("activating");
+    await self.skipWaiting();
+  })());
+});
+
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const url = new URL(event.request.url);

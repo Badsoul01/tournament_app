@@ -734,7 +734,53 @@ async function prepareOfflineIfNeeded() {
   }
 }
 
+// Only at a fresh page load: accept a fully installed update when this is
+// the sole open offline PWA tab. Never reload during normal tournament entry.
+async function activateWaitingReleaseAtStartup() {
+  if (!("serviceWorker" in navigator) || !navigator.serviceWorker.controller) return false;
+  const registration = await navigator.serviceWorker.getRegistration("./");
+  const waiting = registration?.waiting;
+  if (!waiting) return false;
+
+  return await new Promise((resolve) => {
+    const requestId = `${Date.now()}-${Math.random()}`;
+    let finished = false;
+    const finish = (willReload) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timeout);
+      navigator.serviceWorker.removeEventListener("controllerchange", onControl);
+      navigator.serviceWorker.removeEventListener("message", onMessage);
+      resolve(willReload);
+    };
+    const onControl = () => {
+      finish(true);
+      // Controller change is driven by our startup-only request.
+      location.reload();
+    };
+    const onMessage = (event) => {
+      if (event.data?.type !== "PWA_ACTIVATE_AT_STARTUP_RESULT" ||
+          event.data.requestId !== requestId) return;
+      if (event.data.result !== "activating") finish(false);
+    };
+    const timeout = setTimeout(() => finish(false), 5000);
+    navigator.serviceWorker.addEventListener("controllerchange", onControl);
+    navigator.serviceWorker.addEventListener("message", onMessage);
+    try {
+      waiting.postMessage({ type: "PWA_ACTIVATE_AT_STARTUP", requestId });
+    } catch (err) {
+      console.warn("PWA: aktivaci nové verze odkládám.", err);
+      finish(false);
+    }
+  });
+}
+
 window.addEventListener("DOMContentLoaded", async () => {
+  try {
+    if (await activateWaitingReleaseAtStartup()) return;
+  } catch (err) {
+    console.warn("PWA: kontrola čekajícího vydání selhala; pokračuji běžně.", err);
+  }
   try {
     const resumed = await loadSavedTournament({ quietIfMissing: true });
     if (resumed) {
