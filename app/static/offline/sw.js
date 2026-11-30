@@ -1,3 +1,4 @@
+// PWA release v16 – loading screen and in-app update toast
 "use strict";
 importScripts("./release.js");
 // Bump SHELL for EVERY deployment of offline assets. Updating sw.js makes

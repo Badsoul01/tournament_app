@@ -491,7 +491,7 @@ async function loadSavedTournament({ quietIfMissing = false } = {}) {
 }
 $("loadSaved").addEventListener("click", () => loadSavedTournament());
 
-$("prepare").addEventListener("click", async () => {
+async function prepareOfflineResources() {
   $("error").textContent = "";
   try {
     $("status").textContent = "Registruji Service Worker…";
@@ -529,8 +529,10 @@ $("prepare").addEventListener("click", async () => {
     }
     $("status").textContent = `✅ Online příprava dokončena; v ${RUNTIME_CACHE} je ${resources.length} požadavků; Python zdroje ${sourceCount}/${ENGINE_FILES.length + 3}. Nyní zkus offline zápis.`;
     await updateSavedLabel();
-  } catch (err) { $("status").textContent = "Offline příprava selhala"; errorMessage(err); }
-});
+    return true;
+  } catch (err) { $("status").textContent = "Offline příprava selhala"; errorMessage(err); return false; }
+}
+$("prepare").addEventListener("click", () => { void prepareOfflineResources(); });
 
 // The reset control is intentionally separate from normal deletion.
 // Selecting a file alone never deletes anything.
@@ -702,7 +704,7 @@ installSqliteBackupButton();
 // replace or remove a tournament. A failed probe never blocks offline play.
 let automaticPreparationStarted = false;
 async function prepareOfflineIfNeeded() {
-  if (automaticPreparationStarted || !navigator.onLine) return;
+  if (automaticPreparationStarted || !navigator.onLine) return true;
   automaticPreparationStarted = true;
   try {
     const runtime = await caches.open(RUNTIME_CACHE);
@@ -711,26 +713,35 @@ async function prepareOfflineIfNeeded() {
     const requiredSources = typeof ENGINE_FILES !== "undefined" ? ENGINE_FILES.length + 3 : null;
     const runtimeReady = (await runtime.keys()).length > 0;
     const engineReady = source && requiredSources && (await source.keys()).length >= requiredSources;
-    // Aktualizaci Service Workeru kontrolujeme vždy při online spuštění.
     await registerServiceWorker();
-
-    if (runtimeReady && engineReady) return;
-    // Let the existing, tested preparation handler own the download logic.
-    // The SW may be installed but not yet control the very first page load.
+    if (runtimeReady && engineReady) return true;
+    // Await the real preparation, not a synthetic click that returns immediately.
     if (navigator.serviceWorker.controller &&
-        new URL(navigator.serviceWorker.controller.scriptURL).pathname === new URL("./sw.js", location.href).pathname) {
-      $("prepare").click();
-    } else {
-      const onControl = () => {
-        navigator.serviceWorker.removeEventListener("controllerchange", onControl);
-        if (navigator.onLine) $("prepare").click();
-      };
-      navigator.serviceWorker.addEventListener("controllerchange", onControl, { once: true });
-      $("status").textContent = "Offline soubory se připraví po převzetí stránky Service Workerem.";
+        new URL(navigator.serviceWorker.controller.scriptURL).pathname ===
+        new URL("./sw.js", location.href).pathname) {
+      return await prepareOfflineResources();
     }
+    // On a fresh install the first navigation might not yet be SW-controlled.
+    // Wait for takeover, so the first loading screen does not disappear early.
+    const controlled = await new Promise((resolve) => {
+      let settled = false;
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        navigator.serviceWorker.removeEventListener("controllerchange", onControl);
+        resolve(value);
+      };
+      const onControl = () => finish(true);
+      const timeout = setTimeout(() => finish(false), 15000);
+      navigator.serviceWorker.addEventListener("controllerchange", onControl);
+      if (navigator.serviceWorker.controller) finish(true);
+    });
+    if (!controlled) throw new Error("Service Worker nepřevzal stránku včas.");
+    return await prepareOfflineResources();
   } catch (err) {
     console.warn("Automatická příprava offline souborů se nepovedla:", err);
-    // The manual prepare button stays available in Správa dat.
+    return false;
   }
 }
 
@@ -775,25 +786,77 @@ async function activateWaitingReleaseAtStartup() {
   });
 }
 
-window.addEventListener("DOMContentLoaded", async () => {
+// A splash covers the form until tournament restoration and offline preparation finish.
+// This UI never changes IndexedDB, SQLite or pending operations.
+function pwaShowUpdateToast() {
+  const current = self.PWA_RELEASE;
+  if (!current) return;
   try {
-    if (await activateWaitingReleaseAtStartup()) return;
+    const key = "st-pwa-last-opened-release";
+    const previous = localStorage.getItem(key);
+    localStorage.setItem(key, current);
+    if (!previous || previous === current) return; // Not on first install or a normal restart.
+    const toast = document.getElementById("pwaUpdateToast");
+    const detail = document.getElementById("pwaUpdateDetail");
+    if (!toast || !detail) return;
+    detail.textContent = `Nová verze ${current} je připravena.`;
+    toast.hidden = false;
+    clearTimeout(window.pwaUpdateToastTimer);
+    window.pwaUpdateToastTimer = setTimeout(() => { toast.hidden = true; }, 7000);
   } catch (err) {
-    console.warn("PWA: kontrola čekajícího vydání selhala; pokračuji běžně.", err);
+    console.warn("Oznámení o aktualizaci není dostupné:", err);
   }
+}
+
+function pwaCompleteStartup(failureMessage = "") {
+  const cover = document.getElementById("pwaStartupScreen");
+  if (!cover) return;
+  if (failureMessage) {
+    const message = document.getElementById("pwaStartupMessage");
+    const retry = document.getElementById("pwaStartupActions");
+    if (message) message.textContent = failureMessage;
+    if (retry) retry.hidden = false;
+    return;
+  }
+  cover.hidden = true;
+  document.body.classList.remove("pwa-starting");
+  pwaShowUpdateToast();
+}
+
+window.addEventListener("DOMContentLoaded", async () => {
+  let bootFailed = false;
   try {
+    // A prepared worker can take over only during a fresh app startup.
+    if (await activateWaitingReleaseAtStartup()) return;
     const resumed = await loadSavedTournament({ quietIfMissing: true });
-    if (resumed) {
-      // Keep current URL and navigation; the organizer may be on any tab.
-      // readAndDisplay() already makes all match lists available.
+    if (document.getElementById("error")?.textContent?.trim()) {
+      bootFailed = true;
+      throw new Error("Uložený turnaj se nepodařilo načíst.");
     }
-  } catch (err) { errorMessage(err); }
-  const dateInput = document.getElementById("newTournamentDate");
-  if (dateInput && !dateInput.value) {
-    const now = new Date();
-    const localDate = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
-    dateInput.value = localDate.toISOString().slice(0, 10);
+    const dateInput = document.getElementById("newTournamentDate");
+    if (dateInput && !dateInput.value) {
+      const now = new Date();
+      const localDate = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
+      dateInput.value = localDate.toISOString().slice(0, 10);
+    }
+    await updateSavedLabel();
+    const prepared = await prepareOfflineIfNeeded();
+    if (!resumed) {
+      // For a new tournament, do not reveal its form before Pyodide is ready.
+      await getRuntime();
+      if (!prepared && navigator.onLine) {
+        bootFailed = true;
+        throw new Error("Nepodařilo se připravit všechny offline soubory.");
+      }
+    }
+  } catch (err) {
+    console.error("PWA startup:", err);
+    bootFailed = true;
+    // Keep the existing detailed status/error fields intact.
+    if (!document.getElementById("error")?.textContent?.trim()) errorMessage(err);
+  } finally {
+    pwaCompleteStartup(bootFailed
+      ? "Příprava se nepovedla. Můžeš ji zkusit znovu nebo zobrazit aplikaci."
+      : "");
   }
-  await updateSavedLabel().catch(errorMessage);
-  await prepareOfflineIfNeeded();
 });
