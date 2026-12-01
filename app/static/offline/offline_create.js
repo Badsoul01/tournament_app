@@ -80,7 +80,7 @@
       };
       if (![2, 3, 5].includes(config.group_match_format)) throw new Error('Neplatný formát zápasů ve skupinách.');
       if (![3, 5].includes(config.playoff_match_format)) throw new Error('Neplatný formát zápasů v playoff.');
-      if (!['KO', 'playoff_b'].includes(config.group_elimination_action)) throw new Error('Nepodporovaná volba nepostupujících hráčů.');
+      if (!['KO', 'playoff_b', 'minigroup'].includes(config.group_elimination_action)) throw new Error('Nepodporovaná volba nepostupujících hráčů.');
       if (!['KO', 'consolation'].includes(config.playoff_elimination_action)) throw new Error('Nepodporovaná volba vyřazených hráčů.');
       timing('Validace formuláře a příprava skupin');
       const localUuid = crypto.randomUUID();

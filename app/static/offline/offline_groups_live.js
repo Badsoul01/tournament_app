@@ -46,7 +46,8 @@ with app.app_context():
     try:
         manager = WebManager(tournament_id)
         result = {'groups': manager.get_groups_page_data(),
-                  'advance_per_group': manager.tournament.advance_per_group}
+                  'advance_per_group': manager.tournament.advance_per_group,
+                  'minigroup': manager.get_minigroup_page_data() if manager.tournament.group_elimination_action == 'minigroup' else None}
         st_groups_json = json.dumps(result, ensure_ascii=False)
     finally:
         db.session.remove()
@@ -116,15 +117,21 @@ st_groups_json
   }
   function draw() {
     hideOldGroupSections();
-    out.querySelector(":scope > section.offline-live-groups")?.remove();
+    out.querySelectorAll(":scope > section.offline-live-groups").forEach(section => section.remove());
     if (!groupsData || !lastData) return;
-    const section = elt("section", null, "offline-live-groups");
-    section.append(elt("h2", "Skupina – základní skupiny", "tournament-section-title"));
+    drawGroupSection("Skupina – základní skupiny", groupsData.groups, false);
+    if (groupsData.minigroup && Object.keys(groupsData.minigroup).length) {
+      drawGroupSection("Útěcha – minitabulka", groupsData.minigroup, true);
+    }
+  }
+  function drawGroupSection(title, entries, isMinigroup) {
+    const section = elt("section", null, "offline-live-groups" + (isMinigroup ? " offline-live-minigroup" : ""));
+    section.append(elt("h2", title, "tournament-section-title"));
     if (lastActionText) section.append(elt("p", lastActionText, "offline-groups-feedback"));
-    for (const [groupName, group] of Object.entries(groupsData.groups)) {
+    for (const [groupName, group] of Object.entries(entries)) {
       const details = elt("details", null, "group-details-box");
       details.open = true;
-      details.append(elt("summary", `Skupina ${groupName}`, "group-summary-title"));
+      details.append(elt("summary", isMinigroup ? groupName : `Skupina ${groupName}`, "group-summary-title"));
       const container = elt("div", null, "group-container-mt");
       // Presentation wrapper, not a data table: stack columns reliably on phones.
       const layout = elt("div", null, "group-layout-table");
@@ -141,7 +148,7 @@ st_groups_json
       rankings.append(thead);
       const tbody = elt("tbody");
       (group.players || []).forEach((p, index) => {
-        const tr = elt("tr", null, index < groupsData.advance_per_group ? "qualifying-row" : "");
+        const tr = elt("tr", null, !isMinigroup && index < groupsData.advance_per_group ? "qualifying-row" : "");
         cell(tr, "td", p.name, "fw-bold");
         cell(tr, "td", `${p.games_win}-${p.games_lost}`);
         cell(tr, "td", p.balls_diff);
@@ -160,7 +167,9 @@ st_groups_json
         players.append(a, elt("span", " – ", "text-muted"), b);
         row.append(players, elt("td", fmtScore(match), "matches-table-score-col"));
         const actions = elt("td", null, "offline-group-edit-actions");
-        const downstreamPlayed = groupMatchHasPlayedDownstream(match);
+        // A minigroup score can influence final ranking; correction must be vetted by
+        // real_match_edit.py before exposing it in this presenter.
+        const downstreamPlayed = isMinigroup || groupMatchHasPlayedDownstream(match);
         if (!downstreamPlayed) {
           const gear = elt("button", "⚙️", "offline-group-edit-toggle");
           gear.type = "button";
@@ -176,7 +185,9 @@ st_groups_json
           });
           actions.append(gear);
         } else {
-          row.title = "Oprava uzamčena: hráč již odehrál zápas v playoff nebo útěše.";
+          row.title = isMinigroup
+            ? "Oprava zápasu minitabulky zatím není v offline formuláři povolena."
+            : "Oprava uzamčena: hráč již odehrál zápas v playoff nebo útěše.";
           if (editingMatch === match.match_id) editingMatch = null;
         }
         row.append(actions);
@@ -362,6 +373,6 @@ st_groups_json
   window.addEventListener("offline:tournament-removed", () => {
     lastData = null; groupsData = null;
     requestedVersion++;
-    out.querySelector(".offline-live-groups")?.remove();
+    out.querySelectorAll(":scope > section.offline-live-groups").forEach(section => section.remove());
   });
 })();

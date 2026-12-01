@@ -1,4 +1,4 @@
-// PWA v27 – oprava počtu zobrazovaných setů v playoff
+// PWA v28 – podpora offline minitabulky
 "use strict";
 importScripts("./release.js");
 // Bump SHELL for EVERY deployment of offline assets. Updating sw.js makes
