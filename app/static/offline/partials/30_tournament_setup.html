@@ -35,7 +35,8 @@
 <p class="small">Nasazovat podle: <strong>Zcela náhodně</strong></p>
 <p class="small">Nasazení podle posledního turnaje a celkového žebříčku připravíme až s offline daty pořadí.</p>
 <div class="offline-seed-modes" role="group" aria-label="Režim rozlosování">
-  <label><input type="radio" name="offlineSeedMode" value="reset_existing" checked> Přelosovat všechny do existujících skupin</label>
+  <label><input type="radio" name="offlineSeedMode" value="auto_groups" checked> Automaticky vytvořit skupiny a rozlosovat všechny</label>
+  <label><input type="radio" name="offlineSeedMode" value="reset_existing"> Přelosovat všechny do existujících skupin</label>
   <label><input type="radio" name="offlineSeedMode" value="fill_existing"> Doplnit pouze nezařazené hráče</label>
 </div>
 <button id="liveSeedShortcut" type="button">🎲 Provést rozlosování</button>
@@ -66,7 +67,6 @@
 <h3 id="offlineGroupDraftTitle">Příprava skupin</h3>
 <p class="small">Klepni na jméno hráče, potom na název cílové skupiny. Ikona koše hráče odstraní z připravovaného turnaje.</p>
 <div class="offline-draft-toolbar">
-<button id="draftAutoSeed" type="button">Rozlosovat hráče</button>
 <button id="draftClearGroups" type="button">Vrátit všechny mezi nezařazené</button>
 <button id="draftRenamePlayer" type="button" hidden disabled>✏️ Přejmenovat</button>
 <button aria-label="Smazat označeného hráče" hidden disabled id="draftRemovePlayer" title="Smazat označeného hráče" type="button">🗑️ Smazat hráče</button>

@@ -93,7 +93,18 @@
     if (!letters().length) { message("Nejdřív přidej skupiny tlačítkem +."); return; }
     try {
       const mode=document.querySelector('input[name="offlineSeedMode"]:checked')?.value || "reset_existing";
-      if(mode === "fill_existing") {
+      if(mode === "auto_groups") {
+        // Same group-count rule as SetupWizard.auto_seed_players(auto_groups).
+        // First calculate and validate, then commit both group count and assignments.
+        const count=logic.autoGroupCount(current().length);
+        const nextLetters=logic.letters(count);
+        const nextGroups=logic.autoSeed(current(),nextLetters);
+        $("newTournamentGroups").value=String(count);
+        groups=nextGroups;
+        selected=null;
+        render();
+        message(`Automaticky vytvořeno ${count} skupin a rozlosováno ${current().length} hráčů.`);
+      } else if(mode === "fill_existing") {
         const count=unassigned().length;
         groups=logic.fillUnassigned(current(),letters(),groups);
         selected=null;render();message(count ? `Doplněno ${count} nezařazených hráčů. Existující skupiny zůstaly zachované.` : "Žádní nezařazení hráči k doplnění.");
@@ -162,7 +173,7 @@
   const back=document.createElement("button");back.type="button";back.id="draftReturnPlayer";back.textContent="↩ Nezařazení";back.disabled=true;
   back.hidden=true;
   back.addEventListener("click",()=>move(null));toolbar.before(back);
-  $("draftAutoSeed").addEventListener("click",autoSeed);
+  $("liveSeedShortcut").addEventListener("click",autoSeed);
   $("draftClearGroups").addEventListener("click",()=>{reconcile();groups=Object.fromEntries(letters().map(l=>[l,[]]));selected=null;render();message("Všichni hráči vráceni mezi nezařazené.");});
   $("draftRemovePlayer").addEventListener("click",removeSelected);
   $("draftRenamePlayer").addEventListener("click",renameSelected);

@@ -216,7 +216,8 @@ body.offline-live-theme .live-setup-submit #createOfflineStatus { text-align:cen
 <p class="small">Nasazovat podle: <strong>Zcela náhodně</strong></p>
 <p class="small">Nasazení podle posledního turnaje a celkového žebříčku připravíme až s offline daty pořadí.</p>
 <div class="offline-seed-modes" role="group" aria-label="Režim rozlosování">
-  <label><input type="radio" name="offlineSeedMode" value="reset_existing" checked> Přelosovat všechny do existujících skupin</label>
+  <label><input type="radio" name="offlineSeedMode" value="auto_groups" checked> Automaticky vytvořit skupiny a rozlosovat všechny</label>
+  <label><input type="radio" name="offlineSeedMode" value="reset_existing"> Přelosovat všechny do existujících skupin</label>
   <label><input type="radio" name="offlineSeedMode" value="fill_existing"> Doplnit pouze nezařazené hráče</label>
 </div>
 <button id="liveSeedShortcut" type="button">🎲 Provést rozlosování</button>
@@ -247,7 +248,6 @@ body.offline-live-theme .live-setup-submit #createOfflineStatus { text-align:cen
 <h3 id="offlineGroupDraftTitle">Příprava skupin</h3>
 <p class="small">Klepni na jméno hráče, potom na název cílové skupiny. Ikona koše hráče odstraní z připravovaného turnaje.</p>
 <div class="offline-draft-toolbar">
-<button id="draftAutoSeed" type="button">Rozlosovat hráče</button>
 <button id="draftClearGroups" type="button">Vrátit všechny mezi nezařazené</button>
 <button id="draftRenamePlayer" type="button" hidden disabled>✏️ Přejmenovat</button>
 <button aria-label="Smazat označeného hráče" hidden disabled id="draftRemovePlayer" title="Smazat označeného hráče" type="button">🗑️ Smazat hráče</button>
@@ -329,11 +329,5 @@ body.offline-live-theme .live-setup-submit #createOfflineStatus { text-align:cen
 <script defer src="./offline_groups_live.js?v=performance2"></script>
 <script defer src="./offline_playoff_live.js?v=bye-ui1"></script>
 <script defer src="./offline_results_live.js?v=performance2"></script>
-<script>
-  document.addEventListener('DOMContentLoaded', function () {
-    const shortcut = document.getElementById('liveSeedShortcut');
-    const original = document.getElementById('draftAutoSeed');
-    if (shortcut && original) shortcut.addEventListener('click', function () { original.click(); });
-  });
-</script></body>
+</body>
 </html>

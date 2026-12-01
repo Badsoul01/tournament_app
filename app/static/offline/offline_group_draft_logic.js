@@ -72,6 +72,19 @@ window.OfflineGroupDraftLogic = (() => {
     return result;
   }
 
+  // Mirrors SetupWizard.auto_seed_players(seed_mode="auto_groups"):
+  // floor(total players / 3), clamped to 1..8 (GROUPS_RULES).
+  function autoGroupCount(playerCount) {
+    const count=Number(playerCount);
+    if (!Number.isInteger(count) || count < 3) {
+      throw new Error("Automatické vytvoření vyžaduje alespoň 3 hráče.");
+    }
+    if (count > 64) {
+      throw new Error("Pro více než 64 hráčů nestačí maximálně 8 skupin po 8.");
+    }
+    return Math.max(1,Math.min(Math.floor(count/3),8));
+  }
+
   function forCreation(people, ls, groups, advance) {
     if(new Set(people.map(key)).size!==people.length)throw new Error("Duplicitní jména hráčů.");
     const assigned=new Set(Object.values(groups).flat().map(key));
@@ -85,5 +98,5 @@ window.OfflineGroupDraftLogic = (() => {
     return final;
   }
 
-  return Object.freeze({clean,key,names,letters,reconcile,autoSeed,fillUnassigned,forCreation});
+  return Object.freeze({clean,key,names,letters,reconcile,autoSeed,fillUnassigned,autoGroupCount,forCreation});
 })();
