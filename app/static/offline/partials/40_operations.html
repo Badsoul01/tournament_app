@@ -1,0 +1,40 @@
+<section hidden="">
+<h2>Zápis výsledků – skupiny, playoff a útěcha</h2>
+<p class="small">Zapisuj výsledky skupin, hlavního playoff i útěchy. Nasazování dalších zápasů se aktualizuje automaticky. Opravy již odehraných zápasů zatím nejsou v této verzi dostupné.</p>
+<label for="matchSelect">Zápas</label>
+<select id="matchSelect"><option value="">Nejdřív načti turnaj</option></select>
+<div class="score-grid" id="scoreInputs">
+<div class="score-header">Set</div><div class="score-header">Hráč A</div><div class="score-header">Hráč B</div>
+<label for="setA1">1.</label><input id="setA1" inputmode="numeric" max="99" min="0" type="number" value="11"/><input id="setB1" inputmode="numeric" max="99" min="0" type="number" value="5"/>
+<label for="setA2">2.</label><input id="setA2" inputmode="numeric" max="99" min="0" type="number" value="11"/><input id="setB2" inputmode="numeric" max="99" min="0" type="number" value="8"/>
+<label for="setA3">3. (volitelný)</label><input id="setA3" inputmode="numeric" max="99" min="0" placeholder="—" type="number"/><input id="setB3" inputmode="numeric" max="99" min="0" placeholder="—" type="number"/>
+<label for="setA4">4. (volitelný)</label><input id="setA4" inputmode="numeric" max="99" min="0" placeholder="—" type="number"/><input id="setB4" inputmode="numeric" max="99" min="0" placeholder="—" type="number"/>
+<label for="setA5">5. (volitelný)</label><input id="setA5" inputmode="numeric" max="99" min="0" placeholder="—" type="number"/><input id="setB5" inputmode="numeric" max="99" min="0" placeholder="—" type="number"/>
+</div>
+<div class="controls"><button id="submitRealMatch" type="button">Zapsat výsledek offline</button></div>
+<p id="realMatchStatus">Čeká na načtení turnaje</p><pre id="realMatchReport"></pre>
+</section>
+<div hidden="" id="output"></div>
+<section aria-labelledby="finishLocalHeading" hidden="" id="finishLocalSection">
+<h2 id="finishLocalHeading">Ukončení turnaje</h2>
+<button id="finishLocalTournament" type="button">Ukončit turnaj</button>
+<p aria-live="polite" id="finishLocalStatus" role="status">Připraveno.</p>
+</section>
+<section aria-labelledby="stageSyncHeading" id="stageSyncSection">
+<details class="offline-data-management" hidden>
+<summary>Pokročilá testovací synchronizace existujících turnajů</summary>
+<h2 id="stageSyncHeading">Synchronizace existujícího turnaje (testovací režim)</h2>
+<p class="small">Pro turnaje původně načtené z webu. Čekající výsledky se odešlou pouze do testovací databáze. Produkční turnaje se nemění.</p>
+<button id="stageSyncButton" type="button">Synchronizovat turnaj (staging)</button>
+<p aria-live="polite" id="stageSyncStatus" role="status">Připraveno k ověření. Zatím nic neodesláno.</p>
+<div class="controls" style="margin-top:1rem">
+<label for="stageBatchFile">Nahrát dávku z Androidu (JSON):</label>
+<input accept=".json,application/json" id="stageBatchFile" type="file"/>
+<button id="stageBatchSend" type="button">Odeslat dávku z Androidu (staging)</button>
+</div>
+<p class="small">Tento přenos je oddělený od lokální fronty v prohlížeči. Po potvrzení serverem nemaže žádné lokální výsledky.</p>
+<p aria-live="polite" id="stageBatchStatus" role="status">Vyber připravenou dávku JSON.</p>
+</details>
+</section>
+</main>
+</div>
