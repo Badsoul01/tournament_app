@@ -10,10 +10,25 @@
 <div class="live-setup-top-grid">
 <div class="live-setup-left">
 <fieldset class="offline-setup-fieldset live-setup-player-input"><legend>Skupiny a hráči</legend>
+<div class="offline-setup-group-toolbar" aria-label="Počet skupin">
+  <span>Počet skupin:</span>
+  <button type="button" id="draftGroupMinus" aria-label="Odebrat skupinu">−</button>
+  <strong id="draftGroupCount" aria-live="polite">0 / 8</strong>
+  <button type="button" id="draftGroupPlus" aria-label="Přidat skupinu">+</button>
+</div>
 <div class="offline-players-manual">
-<label for="newTournamentPlayers">Přidaní hráči / ruční přidání:</label>
-<textarea id="newTournamentPlayers" placeholder="Každého hráče napiš na samostatný řádek" rows="10"></textarea>
-<p class="small">Hráče můžeš psát ručně nebo přidat z minulého turnaje vpravo.</p>
+  <label for="draftPlayerInput">Přidat hráče:</label>
+  <div class="offline-player-entry">
+    <input id="draftPlayerInput" type="text" autocomplete="off" placeholder="Jméno nebo více jmen oddělených čárkou" />
+    <button id="draftAddPlayer" type="button">+ Přidat</button>
+  </div>
+  <textarea id="newTournamentPlayers" hidden aria-hidden="true" tabindex="-1"></textarea>
+  <p class="small">Potvrď Enterem nebo tlačítkem. Hráče můžeš přidat i z minulých turnajů vpravo.</p>
+  <p class="offline-setup-counters" aria-live="polite">
+    Celkem hráčů: <strong id="draftTotalCount">0</strong> ·
+    Nezařazení: <strong id="draftTopUnassignedCount">0</strong> ·
+    Skupiny: <strong id="draftTopGroupCount">0 / 8</strong>
+  </p>
 </div>
 </fieldset>
 <fieldset class="offline-setup-fieldset live-setup-seeding"><legend>Automatické nasazení (Seeding)</legend>
@@ -49,7 +64,8 @@
 <div class="offline-draft-toolbar">
 <button id="draftAutoSeed" type="button">Rozlosovat hráče</button>
 <button id="draftClearGroups" type="button">Vrátit všechny mezi nezařazené</button>
-<button aria-label="Smazat označeného hráče" disabled="" id="draftRemovePlayer" title="Smazat označeného hráče" type="button">🗑️ Smazat hráče</button>
+<button id="draftRenamePlayer" type="button" hidden disabled>✏️ Přejmenovat</button>
+<button aria-label="Smazat označeného hráče" hidden disabled id="draftRemovePlayer" title="Smazat označeného hráče" type="button">🗑️ Smazat hráče</button>
 </div>
 <p aria-live="polite" id="draftSelection" role="status">Zatím není vybraný žádný hráč.</p>
 <div class="offline-draft-unassigned">
@@ -62,7 +78,7 @@
 <div class="live-setup-rules-grid">
 <fieldset class="offline-setup-fieldset"><legend>Nastavení pravidel turnaje</legend>
 <div class="offline-setting-grid">
-<div class="form-row"><label for="newTournamentGroups">Počet skupin:</label><select id="newTournamentGroups"><option selected="" value="4">4</option><option value="2">2</option><option value="3">3</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option></select></div>
+<select id="newTournamentGroups" hidden aria-label="Počet skupin"><option value="0" selected>0</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option></select>
 <div class="form-row"><label for="newTournamentAdvance">Postup ze skupiny:</label><select id="newTournamentAdvance"><option selected="" value="2">2</option><option value="1">1</option><option value="3">3</option><option value="4">4</option></select></div>
 <div class="form-row"><label for="newGroupFormat">Sety ve skupinách:</label><select id="newGroupFormat"><option selected="" value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></div>
 <div class="form-row"><label for="newPlayoffFormat">Sety v playoff:</label><select id="newPlayoffFormat"><option selected="" value="3">3</option><option value="2">2</option><option value="4">4</option><option value="5">5</option></select></div>

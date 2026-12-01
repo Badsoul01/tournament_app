@@ -6,7 +6,9 @@
  */
 (() => {
   const $ = id => document.getElementById(id);
+  // Hidden textarea is the single source of truth shared with catalog and creation.
   const source = $("newTournamentPlayers");
+  const entry = $("draftPlayerInput");
   if (!source || !$("offlineGroupDraft")) return;
   const logic = window.OfflineGroupDraftLogic;
   if (!logic) throw new Error("Chybí offline_group_draft_logic.js");
@@ -58,11 +60,18 @@
     for (const name of free)pool.append(playerButton(name));
     if (!free.length) { const label=document.createElement("span");label.textContent="Žádní nezařazení hráči.";pool.append(label); }
     $("draftUnassignedCount").textContent=`(${free.length})`;
+    $("draftTotalCount").textContent=String(current().length);
+    $("draftTopUnassignedCount").textContent=String(free.length);
+    const groupLabel=`${letters().length} / 8`;
+    $("draftTopGroupCount").textContent=groupLabel;
+    $("draftGroupCount").textContent=groupLabel;
+    $("draftGroupMinus").disabled=letters().length===0;
+    $("draftGroupPlus").disabled=letters().length>=8;
     const dest=$("draftGroups");dest.replaceChildren();
     for (const l of letters()) {
       const card=document.createElement("section");card.className="offline-draft-group";
       const title=document.createElement("button");title.type="button";title.className="offline-draft-group-target";
-      title.textContent=`Skupina ${l} (${groups[l].length})`;
+      title.textContent=`Skupina ${l} (${groups[l].length} / 8)`;
       title.title=`Přesunout označeného hráče do skupiny ${l}`;
       title.addEventListener("click",()=>move(l));
       const members=document.createElement("div");members.className="offline-draft-player-list";
@@ -72,14 +81,61 @@
     }
     $("draftSelection").textContent=selected?`Označený hráč: ${selected}. Klepni na skupinu, „Nezařazení“, nebo na koš.`:"Klepni na jméno hráče, potom na cílovou skupinu.";
     $("draftRemovePlayer").disabled=!selected;
+    $("draftRenamePlayer").disabled=!selected;
+    $("draftRemovePlayer").hidden=!selected;
+    $("draftRenamePlayer").hidden=!selected;
+    $("draftReturnPlayer").hidden=!selected;
     $("draftReturnPlayer").disabled=!selected;
   }
   function autoSeed(){
     reconcile();
+    if (!letters().length) { message("Nejdřív přidej skupiny tlačítkem +."); return; }
     try {
       groups=logic.autoSeed(current(),letters());
       selected=null;render();message("Skupiny rozlosovány. Nyní je můžeš ručně upravit; turnaj zatím nebyl vytvořen.");
     } catch (err) { message(err.message); }
+  }
+  function renameSelected() {
+    if (!selected) return;
+    const old = selected;
+    const value = prompt(`Nové jméno hráče „${old}“:`, old);
+    if (value === null) return;
+    const next = logic.clean(value);
+    if (!next) { message("Jméno hráče nesmí být prázdné."); return; }
+    if (current().some(n => key(n)===key(next) && key(n)!==key(old))) {
+      message(`Hráč „${next}“ už je v turnaji.`);return;
+    }
+    source.value=current().map(n=>key(n)===key(old)?next:n).join("\n");
+    for (const l of Object.keys(groups)) groups[l]=groups[l].map(n=>key(n)===key(old)?next:n);
+    selected=next;
+    source.dispatchEvent(new Event("input", {bubbles:true}));
+    render();message(`Hráč „${old}“ přejmenován na „${next}“.`);
+  }
+  function addManualPlayers() {
+    const incoming=logic.names(entry.value);
+    if (!incoming.length) return;
+    const existing=current();
+    const seen=new Set(existing.map(key));
+    let added=0;
+    for (const player of incoming) {
+      if (seen.has(key(player))) continue;
+      existing.push(player);seen.add(key(player));added++;
+    }
+    if (added) {
+      source.value=existing.join("\n");
+      source.dispatchEvent(new Event("input",{bubbles:true}));
+      source.dispatchEvent(new Event("change",{bubbles:true}));
+    }
+    entry.value="";
+    render();
+    message(added ? `Přidáno ${added} hráčů mezi nezařazené.` : "Všichni zadaní hráči už v turnaji jsou.");
+  }
+  function changeGroupCount(delta) {
+    const el=$("newTournamentGroups");
+    const next=Number(el.value)+delta;
+    if(next<0||next>8)return;
+    el.value=String(next);
+    el.dispatchEvent(new Event("change",{bubbles:true}));
   }
   function removeSelected(){
     if(!selected)return;
@@ -96,10 +152,18 @@
   }
   const toolbar=$("draftRemovePlayer");
   const back=document.createElement("button");back.type="button";back.id="draftReturnPlayer";back.textContent="↩ Nezařazení";back.disabled=true;
+  back.hidden=true;
   back.addEventListener("click",()=>move(null));toolbar.before(back);
   $("draftAutoSeed").addEventListener("click",autoSeed);
   $("draftClearGroups").addEventListener("click",()=>{reconcile();groups=Object.fromEntries(letters().map(l=>[l,[]]));selected=null;render();message("Všichni hráči vráceni mezi nezařazené.");});
   $("draftRemovePlayer").addEventListener("click",removeSelected);
+  $("draftRenamePlayer").addEventListener("click",renameSelected);
+  $("draftAddPlayer").addEventListener("click",addManualPlayers);
+  entry.addEventListener("keydown",event=>{
+    if(event.key==="Enter") {event.preventDefault();addManualPlayers();}
+  });
+  $("draftGroupPlus").addEventListener("click",()=>changeGroupCount(1));
+  $("draftGroupMinus").addEventListener("click",()=>changeGroupCount(-1));
   source.addEventListener("input",render);
   $("newTournamentGroups").addEventListener("change",render);
   $("newTournamentAdvance").addEventListener("change",render);

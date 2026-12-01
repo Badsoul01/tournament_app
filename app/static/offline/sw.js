@@ -1,3 +1,4 @@
+// Settings 2.0 phase 1: refresh HTML and draft UI
 // PWA CSS landscape test: refresh cached group styles.
 // PWA release v20: storage extraction, original IndexedDB schema unchanged.
 // PWA release v19 – group draft logic separated from UI
