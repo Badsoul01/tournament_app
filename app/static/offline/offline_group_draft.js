@@ -8,10 +8,11 @@
   const $ = id => document.getElementById(id);
   const source = $("newTournamentPlayers");
   if (!source || !$("offlineGroupDraft")) return;
-  const clean = s => String(s || "").trim().replace(/\s+/g," ");
-  const key = s => clean(s).toLocaleLowerCase("cs-CZ");
-  const names = () => source.value.split(/[\n,;]+/).map(clean).filter(Boolean);
-  const letters = () => Array.from({length:Number($("newTournamentGroups").value)},(_,i)=>String.fromCharCode(65+i));
+  const logic = window.OfflineGroupDraftLogic;
+  if (!logic) throw new Error("Chybí offline_group_draft_logic.js");
+  const {key} = logic;
+  const names = () => logic.names(source.value);
+  const letters = () => logic.letters($("newTournamentGroups").value);
   let groups = {}, selected = null;
   let groupCount = 0;
   const current = () => names();
@@ -20,21 +21,14 @@
   const message = text => { $("draftStatus").textContent=text; };
   // Keep assignments if catalog adds players; removing a name never creates a phantom assignment.
   function reconcile() {
-    const valid = new Map(current().map(n=>[key(n),n]));
     const ls = letters();
-    const next = Object.fromEntries(ls.map(l=>[l,[]]));
-    const seen = new Set();
-    for (const l of ls) for (const old of groups[l] || []) {
-      const k = key(old);
-      if (valid.has(k) && !seen.has(k)) { next[l].push(valid.get(k)); seen.add(k); }
-    }
-    if (selected && !valid.has(key(selected))) selected=null;
-    if (selected) selected=valid.get(key(selected));
+    const reconciled = logic.reconcile(current(), ls, groups, selected);
+    selected = reconciled.selected;
     if (groupCount !== ls.length) {
       groupCount=ls.length;
       message(`Počet skupin: ${groupCount}. Hráči z odebraných skupin jsou nyní nezařazení.`);
     }
-    groups=next;
+    groups=reconciled.groups;
   }
   function playerButton(name) {
     const b=document.createElement("button");
@@ -80,31 +74,12 @@
     $("draftRemovePlayer").disabled=!selected;
     $("draftReturnPlayer").disabled=!selected;
   }
-  function randomOrder(arr) {
-    const copy=arr.slice();
-    // Secure Fisher-Yates; source wizard uses Python random.shuffle.
-    for(let i=copy.length-1;i>0;i--){
-      const n=4294967296,limit=n-(n%(i+1));let r;
-      do {const bytes=new Uint32Array(1);crypto.getRandomValues(bytes);r=bytes[0];}while(r>=limit);
-      const j=r%(i+1);[copy[i],copy[j]]=[copy[j],copy[i]];
-    }
-    return copy;
-  }
   function autoSeed(){
-    reconcile();const people=current(),ls=letters();
-    if(new Set(people.map(key)).size!==people.length){message("V seznamu jsou duplicitní hráči.");return;}
-    if(people.length<ls.length*2 || people.length>ls.length*8){message(`Pro ${ls.length} skupin je potřeba ${ls.length*2} až ${ls.length*8} hráčů.`);return;}
-    const shuffled=randomOrder(people);
-    groups=Object.fromEntries(ls.map(l=>[l,[]]));
-    // The first player of each freshly empty group (SetupWizard step 4).
-    ls.forEach((l,i)=>groups[l].push(shuffled[i]));
-    // SetupWizard step 5 shuffles remaining players a second time.
-    for(const p of randomOrder(shuffled.slice(ls.length))){
-      const target=ls.filter(l=>groups[l].length<8).sort((a,b)=>groups[a].length-groups[b].length)[0];
-      if(!target){message("Skupiny jsou plné.");return;}
-      groups[target].push(p);
-    }
-    selected=null;render();message("Skupiny rozlosovány. Nyní je můžeš ručně upravit; turnaj zatím nebyl vytvořen.");
+    reconcile();
+    try {
+      groups=logic.autoSeed(current(),letters());
+      selected=null;render();message("Skupiny rozlosovány. Nyní je můžeš ručně upravit; turnaj zatím nebyl vytvořen.");
+    } catch (err) { message(err.message); }
   }
   function removeSelected(){
     if(!selected)return;
@@ -117,15 +92,7 @@
   }
   function getGroupsForCreation(){
     reconcile();
-    const people=current(), ls=letters(), advance=Number($("newTournamentAdvance").value);
-    if(new Set(people.map(key)).size!==people.length)throw new Error("Duplicitní jména hráčů.");
-    if(unassigned().length)throw new Error(`Nejdřív zařaď všechny hráče do skupin (${unassigned().length} nezařazených).`);
-    if(!people.length)throw new Error("Přidej hráče a rozděl je do skupin.");
-    if(ls.some(l=>groups[l].length<2 || groups[l].length>8))throw new Error("Každá skupina musí mít 2 až 8 hráčů.");
-    if(ls.some(l=>groups[l].length<=advance))throw new Error("V každé skupině musí být více hráčů než postupujících.");
-    const final=Object.fromEntries(ls.map(l=>[l,groups[l].slice()]));
-    if(Object.values(final).flat().length!==people.length)throw new Error("Počet zařazených hráčů nesouhlasí se seznamem.");
-    return final;
+    return logic.forCreation(current(), letters(), groups, Number($("newTournamentAdvance").value));
   }
   const toolbar=$("draftRemovePlayer");
   const back=document.createElement("button");back.type="button";back.id="draftReturnPlayer";back.textContent="↩ Nezařazení";back.disabled=true;
