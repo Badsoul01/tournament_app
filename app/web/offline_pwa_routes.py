@@ -63,7 +63,7 @@ def offline_asset(filename):
     if '/' in filename or filename.startswith('.') or filename not in {
         'index.html', 'app.js', 'style.css', 'sw.js',
         'engine_dry_run.js', 'engine_dry_run.py',
-        'offline_create.js', 'offline_create.py',
+        'offline_create.js', 'offline_create_runtime.js', 'offline_create.py',
         'real_match.js', 'real_match.py', 'real_match_edit.py',
         'local_finish_stage.js', 'sync_stage.js', 'offline_nav.js', 'live_style.css',
         'live_perchanment.css', 'live_nav.css', 'live_tournament.css', 'offline_live_adapter.css',

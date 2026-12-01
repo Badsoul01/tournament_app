@@ -5,48 +5,14 @@
   if (!create) return;
   const log = $local('createOfflineStatus');
 
-  // Připrav Python jednou, jakmile organizátor začne pracovat s formulářem.
-  // Nevytváří žádný turnaj ani SQLite soubor.
-  let preparedPromise = null;
-  async function prepareCreateRuntime() {
-    if (preparedPromise) return preparedPromise;
-    preparedPromise = (async () => {
-      const start = performance.now();
-      const py = await getRuntime();
-      await py.loadPackage(['sqlalchemy', 'micropip']);
-      try {
-        py.runPython('import flask, flask_sqlalchemy');
-      } catch (error) {
-        await py.runPythonAsync(
-          "import micropip\nawait micropip.install(['flask', 'flask-sqlalchemy'])"
-        );
-      }
-      await ensureEngineFiles(py);
-      // Zdroje načteme dopředu, aby při kliknutí nezdržovalo jejich vyhledávání.
-      const code = await cachedPythonSource('real_tournament/offline_create.py');
-      // Stejný importní kontext jako v offline_create.py, ale bez vytváření turnaje.
-      await py.runPythonAsync(`
-import sys, types
-for name in ('app', 'app.models', 'app.services', 'app.services.utils', 'app.services.tournament'):
-    if name not in sys.modules:
-        module = types.ModuleType(name)
-        module.__path__ = ['/home/pyodide/' + name.replace('.', '/')]
-        sys.modules[name] = module
-module_name = 'app.services.tournament.setupwizard'
-if module_name not in sys.modules:
-    module = types.ModuleType(module_name)
-    module.SetupWizard = type('SetupWizard', (), {})
-    sys.modules[module_name] = module
-from app.models.models import db
-from app.services.tournament.tournament import Tournament
-`);
-      console.log(`[PWA PREWARM] Python připraven: ${Math.round(performance.now() - start)} ms`);
-      return {py, code};
-    })().catch(err => {
-      preparedPromise = null; // po chybě lze přípravu při kliknutí zkusit znovu
-      throw err;
-    });
-    return preparedPromise;
+  // Python initialization lives in offline_create_runtime.js (loaded before this script).
+  const prepareCreateRuntime = window.offlineCreateRuntime?.prepareCreateRuntime;
+  if (!prepareCreateRuntime) {
+    const message = 'Chybí offline_create_runtime.js. Zkontroluj offline cache a aktualizaci PWA.';
+    log.textContent = '❌ ' + message;
+    create.disabled = true;
+    console.error(message);
+    return;
   }
 
   const startPrewarm = () => {
