@@ -1,11 +1,4 @@
-// Settings v26: supported group and playoff rules selectors.
-// Settings v25: auto-create groups does not require existing groups.
-// PWA settings phase 3: auto-create groups and remove duplicate seed action.
-// PWA settings phase 2: random fill mode and draft return fix.
-// Settings 2.0 phase 1: refresh HTML and draft UI
-// PWA CSS landscape test: refresh cached group styles.
-// PWA release v20: storage extraction, original IndexedDB schema unchanged.
-// PWA release v19 – group draft logic separated from UI
+// PWA v27 – oprava počtu zobrazovaných setů
 "use strict";
 importScripts("./release.js");
 // Bump SHELL for EVERY deployment of offline assets. Updating sw.js makes

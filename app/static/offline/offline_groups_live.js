@@ -218,7 +218,7 @@ st_groups_json
   function makeForm(match, editing = false) {
     const form = elt("form", null, "match-form-column offline-group-match-form");
     const playedSets = Array.isArray(match.played_sets) ? match.played_sets : [];
-    const lineCount = Math.min(5, Math.max(1, Number(match.match_format || lastData?.tournaments?.[0]?.group_match_format || 3) + 1, editing ? playedSets.length : 0));
+    const lineCount = Math.min(5, Math.max(1, Number(match.match_format || lastData?.tournaments?.[0]?.group_match_format || 3), editing ? playedSets.length : 0));
     for (let i = 1; i <= lineCount; i++) {
       const row = elt("label", null, "offline-set-row");
       row.append(elt("span", `${i}. set:`));
