@@ -2,45 +2,10 @@
 /* Catalog data lives separately from the active tournament/operation queue. */
 (() => {
   const $ = id => document.getElementById(id);
-  const DB = "spravaturnaje-offline-player-catalog";
-  const STORE = "catalog";
-  const KEY = "recent-tournaments-v1";
-  const URL_API = "/api/offline/player-catalog";
+  const catalogData = window.OfflinePlayerCatalogData;
   const state = { tournaments: [], selectedId: null, updatedAt: null };
   const cleanName = value => String(value || "").trim().replace(/\s+/g, " ");
   const nameKey = value => cleanName(value).toLocaleLowerCase("cs-CZ");
-
-  function dbOpen() {
-    return new Promise((resolve, reject) => {
-      const req = indexedDB.open(DB, 1);
-      req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
-  }
-  async function readCache() {
-    const db = await dbOpen();
-    try {
-      return await new Promise((resolve, reject) => {
-        const tx = db.transaction(STORE, "readonly");
-        const req = tx.objectStore(STORE).get(KEY);
-        req.onsuccess = () => resolve(req.result || null);
-        req.onerror = () => reject(req.error);
-      });
-    } finally { db.close(); }
-  }
-  async function writeCache(data) {
-    const db = await dbOpen();
-    try {
-      await new Promise((resolve, reject) => {
-        const tx = db.transaction(STORE, "readwrite");
-        tx.objectStore(STORE).put(data, KEY);
-        tx.oncomplete = resolve;
-        tx.onerror = () => reject(tx.error);
-        tx.onabort = () => reject(tx.error);
-      });
-    } finally { db.close(); }
-  }
   function currentNames() {
     return ($("newTournamentPlayers")?.value || "").split(/[\n,]+/).map(cleanName).filter(Boolean);
   }
@@ -138,10 +103,8 @@
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 5000);
     try {
-      const res = await fetch(URL_API, { credentials: "same-origin", cache: "no-store", signal: controller.signal, headers: { Accept: "application/json" } });
-      if (!res.ok) throw new Error(res.status === 401 ? "Přihlas se na testovacím webu pro aktualizaci hráčů." : `Server vrátil HTTP ${res.status}.`);
-      const data = await res.json();
-      await writeCache(data); // replace only on fully successful response
+      const data = await catalogData.fetchCatalog(controller.signal);
+      await catalogData.writeCache(data); // replace only on fully successful response
       updateState(data);
     } catch (err) {
       status(`${state.tournaments.length ? "Používám uložené turnaje. " : "Katalog zatím není uložený. "}Aktualizace se nepovedla (${err.name === "AbortError" ? "server neodpovídá" : err.message}).`);
@@ -154,7 +117,7 @@
     $("newTournamentPlayers").addEventListener("input", renderPlayers);
     $("playerCatalogRefresh").addEventListener("click", refresh);
     try {
-      const saved = await readCache();
+      const saved = await catalogData.readCache();
       if (saved) updateState(saved);
       else { renderTournaments(); renderPlayers(); status("Zatím žádné uložené turnaje. Připoj se doma k internetu."); }
     } catch (err) { status(`Lokální katalog se nepodařilo načíst: ${err.message}`); }

@@ -1,0 +1,24 @@
+<body class="offline-live-theme pwa-starting">
+<div id="pwaStartupScreen" role="status" aria-live="polite" aria-label="Příprava aplikace">
+  <div class="pwa-startup-inner">
+    <div class="pwa-startup-cup" aria-hidden="true">🏆</div>
+    <div class="pwa-startup-title">Správa turnajů</div>
+    <p id="pwaStartupMessage">Připravuji offline režim…</p>
+    <div class="pwa-startup-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+    <div id="pwaStartupActions" hidden>
+      <button type="button" onclick="location.reload()">Zkusit znovu</button>
+      <button type="button" onclick="document.getElementById('pwaStartupScreen').hidden=true;document.body.classList.remove('pwa-starting')">Zobrazit aplikaci</button>
+    </div>
+  </div>
+</div>
+<div id="pwaUpdateToast" role="status" hidden>
+  <button type="button" aria-label="Zavřít oznámení" onclick="this.parentElement.hidden=true">×</button>
+  <strong>Správa turnajů byla aktualizována!</strong>
+  <div id="pwaUpdateDetail"></div>
+</div>
+<div class="scroll-parchment">
+<div aria-hidden="true" class="parchment-side parchment-left"></div>
+<div aria-hidden="true" class="parchment-side parchment-right"></div>
+<main class="offline-main">
+<h1 class="unified-nav-title">Správa turnajů – offline režim</h1>
+<p>Vytvoř nebo načti turnaj, zapisuj výsledky bez internetu a po dokončení turnaj přenes na server. Rozehraná data zůstávají uložená v tomto zařízení.</p>

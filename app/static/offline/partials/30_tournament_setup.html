@@ -1,0 +1,77 @@
+<section class="offline-settings-section live-setup-page" id="newTournamentPanel">
+<h2>Nový offline turnaj</h2>
+<p class="small live-setup-subtitle">Připrav hráče a skupiny stejně jako na hlavním webu. Turnaj se vytvoří až po potvrzení rozdělení.</p>
+<div class="live-setup-section"><fieldset class="offline-setup-fieldset">
+<legend>Základní nastavení turnaje</legend>
+<div class="form-row"><label for="newTournamentName">Název turnaje:</label><input id="newTournamentName" maxlength="100" placeholder="Název turnaje" value=""/></div>
+<div class="form-row"><label for="newTournamentDate">Datum turnaje:</label><input id="newTournamentDate" type="date"/></div>
+<div class="form-row"><label for="newTournamentLocation">Místo konání:</label><input id="newTournamentLocation" placeholder="Např. Praha, Sportcentrum..." value=""/></div>
+</fieldset></div>
+<div class="live-setup-top-grid">
+<div class="live-setup-left">
+<fieldset class="offline-setup-fieldset live-setup-player-input"><legend>Skupiny a hráči</legend>
+<div class="offline-players-manual">
+<label for="newTournamentPlayers">Přidaní hráči / ruční přidání:</label>
+<textarea id="newTournamentPlayers" placeholder="Každého hráče napiš na samostatný řádek" rows="10"></textarea>
+<p class="small">Hráče můžeš psát ručně nebo přidat z minulého turnaje vpravo.</p>
+</div>
+</fieldset>
+<fieldset class="offline-setup-fieldset live-setup-seeding"><legend>Automatické nasazení (Seeding)</legend>
+<p class="small">Náhodně rozdělí hráče do skupin. Rozložení můžeš před vytvořením turnaje upravit ručně.</p>
+<p class="small">Nasazení podle žebříčku zatím offline není dostupné.</p>
+<button id="liveSeedShortcut" type="button">🎲 Rozlosovat a nasadit hráče</button>
+</fieldset>
+</div>
+<fieldset class="offline-setup-fieldset live-setup-past"><legend>Minulé turnaje</legend>
+<div aria-labelledby="playerCatalogTitle" class="offline-player-catalog" id="playerCatalogPanel">
+<h3 id="playerCatalogTitle">Minulé turnaje</h3>
+<p aria-live="polite" class="small" id="playerCatalogStatus" role="status">Načítám uložené hráče…</p>
+<label for="playerCatalogSearch">Hledat turnaj:</label>
+<input id="playerCatalogSearch" placeholder="Název turnaje" type="search"/>
+<div class="offline-catalog-columns">
+<div>
+<h4>Turnaje</h4>
+<div class="offline-catalog-list" id="playerCatalogTournaments"></div>
+</div>
+<div>
+<h4>Dostupní hráči</h4>
+<button class="offline-catalog-add-all" hidden="" id="playerCatalogAddAll" type="button">+ Přidat všechny</button>
+<div aria-live="polite" class="offline-catalog-list" id="playerCatalogPlayers">Vyber turnaj vlevo.</div>
+</div>
+</div>
+<button class="offline-catalog-refresh" id="playerCatalogRefresh" type="button">Aktualizovat hráče (online)</button>
+</div>
+</fieldset>
+</div>
+<div class="live-setup-section live-setup-draft"><div aria-labelledby="offlineGroupDraftTitle" class="offline-group-draft" id="offlineGroupDraft">
+<h3 id="offlineGroupDraftTitle">Příprava skupin</h3>
+<p class="small">Klepni na jméno hráče, potom na název cílové skupiny. Ikona koše hráče odstraní z připravovaného turnaje.</p>
+<div class="offline-draft-toolbar">
+<button id="draftAutoSeed" type="button">Rozlosovat hráče</button>
+<button id="draftClearGroups" type="button">Vrátit všechny mezi nezařazené</button>
+<button aria-label="Smazat označeného hráče" disabled="" id="draftRemovePlayer" title="Smazat označeného hráče" type="button">🗑️ Smazat hráče</button>
+</div>
+<p aria-live="polite" id="draftSelection" role="status">Zatím není vybraný žádný hráč.</p>
+<div class="offline-draft-unassigned">
+<h4>Nezařazení hráči <span id="draftUnassignedCount"></span></h4>
+<div class="offline-draft-player-list" id="draftUnassigned"></div>
+</div>
+<div class="offline-draft-groups" id="draftGroups"></div>
+<p aria-live="polite" id="draftStatus" role="status"></p>
+</div></div>
+<div class="live-setup-rules-grid">
+<fieldset class="offline-setup-fieldset"><legend>Nastavení pravidel turnaje</legend>
+<div class="offline-setting-grid">
+<div class="form-row"><label for="newTournamentGroups">Počet skupin:</label><select id="newTournamentGroups"><option selected="" value="4">4</option><option value="2">2</option><option value="3">3</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option></select></div>
+<div class="form-row"><label for="newTournamentAdvance">Postup ze skupiny:</label><select id="newTournamentAdvance"><option selected="" value="2">2</option><option value="1">1</option><option value="3">3</option><option value="4">4</option></select></div>
+<div class="form-row"><label for="newGroupFormat">Sety ve skupinách:</label><select id="newGroupFormat"><option selected="" value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></div>
+<div class="form-row"><label for="newPlayoffFormat">Sety v playoff:</label><select id="newPlayoffFormat"><option selected="" value="3">3</option><option value="2">2</option><option value="4">4</option><option value="5">5</option></select></div>
+</div>
+</fieldset>
+<fieldset class="offline-setup-fieldset live-setup-consolation"><legend>Útěcha</legend>
+<label class="offline-checkline"><input checked="" id="newConsolation" type="checkbox"/> Vytvořit útěchu (playoff B)</label>
+<p class="small">Zatím je podporováno playoff B. Minitabulku doplníme později.</p>
+</fieldset>
+</div>
+<div class="live-setup-submit"><div class="controls"><button id="createOfflineTournament" type="button">Potvrdit skupiny a vytvořit turnaj</button></div><p id="createOfflineStatus" role="status">Připraveno. Před vytvořením nového turnaje zazálohuj nebo dokonči aktuálně uložený turnaj.</p></div>
+</section>

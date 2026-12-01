@@ -1,0 +1,20 @@
+<section aria-label="Stav offline turnaje" class="offline-workspace" id="offlineWorkspace">
+<h2>Stav turnaje</h2>
+<p id="status" role="status">Načítám lokální data…</p>
+<p id="saved"></p>
+<div id="error" role="alert"></div>
+<details class="offline-data-management" id="dataManagement">
+<summary >Správa dat a pokročilé možnosti</summary>
+<div class="offline-data-management-body">
+<label for="dbfile"><strong>Importovat turnaj ze SQLite:</strong></label>
+<input accept=".sqlite,.db,.sqlite3" id="dbfile" type="file"/>
+<div class="controls">
+<button id="loadSaved" type="button">Načíst uložený turnaj znovu</button>
+<button id="prepare" type="button" hidden>Připravit offline ručně</button>
+<button id="remove" type="button">Smazat uloženou kopii</button>
+</div>
+<p class="small">Automatické spuštění používá poslední lokální turnaj. Před smazáním si stáhni zálohu SQLite a případně fronty výsledků. Zápisy se samy neposílají.</p>
+<div id="advancedQueueTools"></div>
+</div>
+</details>
+</section>

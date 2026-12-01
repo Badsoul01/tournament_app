@@ -1,0 +1,248 @@
+"use strict";
+
+// Offline SQLite copy and pending results queue. Keep IndexedDB identity unchanged.
+const DB_NAME = "spravaturnaje-lab194c"; // Zachovano kvuli kompatibilite ulozenych dat na stejnem originu
+const STORE = "copies";
+const OP_STORE = "pending_operations";
+const COPY_KEY = "live_76";  // Historicky klic - zatim nemenit bez migrace IndexedDB.
+
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, 2);
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains(STORE)) {
+        request.result.createObjectStore(STORE);
+      }
+      if (!request.result.objectStoreNames.contains(OP_STORE)) {
+        const ops = request.result.createObjectStore(OP_STORE, { keyPath: "request_id" });
+        ops.createIndex("by_tournament", "tournament_id", { unique: false });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function transact(mode, operation) {
+  const db = await openDB();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, mode);
+      const request = operation(tx.objectStore(STORE));
+      let result;
+      request.onsuccess = () => { result = request.result; };
+      request.onerror = () => reject(request.error);
+      tx.oncomplete = () => resolve(result);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error("IndexedDB transakce byla přerušena"));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+const getCopy = () => transact("readonly", (store) => store.get(COPY_KEY));
+const saveCopy = (value) => transact("readwrite", (store) => store.put(value, COPY_KEY));
+// 22.9D: locally durable operation queue; no network calls here.
+// The IndexedDB transaction commits BOTH the SQLite blob and the operation, or neither.
+async function saveCopyAndQueue(nextCopy, previousCopy, operation) {
+  if (!operation || operation.action !== "submit_result" || !Array.isArray(operation.sets) || !operation.sets.length) {
+    throw new Error("Neplatná synchronizační operace.");
+  }
+  if (!globalThis.crypto?.randomUUID) throw new Error("Pro frontu operací je nutné HTTPS nebo localhost.");
+  const queued = {
+    request_id: crypto.randomUUID(),
+    tournament_id: nextCopy.sourceId,
+    action: "submit_result",
+    match_id: operation.match_id,
+    sets: operation.sets.map(([a, b]) => [a, b]),
+    status: "pending",
+    // Revisions are not known until we implement the server handshake.
+    base_revision: null,
+    created_at: new Date().toISOString(),
+  };
+  const idb = await openDB();
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = idb.transaction([STORE, OP_STORE], "readwrite");
+      const copyStore = tx.objectStore(STORE);
+      const operationStore = tx.objectStore(OP_STORE);
+      const get = copyStore.get(COPY_KEY);
+      get.onsuccess = () => {
+        const current = get.result;
+        // Validate inside the write transaction to avoid other tabs overwriting us.
+        if (!current || current.sourceId !== previousCopy.sourceId ||
+            current.savedAt !== previousCopy.savedAt ||
+            current.byteLength !== previousCopy.byteLength) {
+          tx.abort();
+          return;
+        }
+        copyStore.put(nextCopy, COPY_KEY);
+        operationStore.add(queued);
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error("Chyba IndexedDB"));
+      tx.onabort = () => reject(tx.error || new Error("Souběžná změna SQLite nebo chyba při ukládání fronty"));
+    });
+    return queued;
+  } finally {
+    idb.close();
+  }
+}
+
+// Offline edit support: replace the existing submit_result in-place.
+// SQLite + queue are committed in ONE IndexedDB transaction.
+// This is intentionally NOT a new operation: the completed-local-tournament
+// importer expects exactly one submit_result per match.
+async function replaceQueuedMatchResult(nextCopy, previousCopy, operation) {
+  if (!operation || operation.action !== "submit_result" ||
+      !Number.isSafeInteger(operation.match_id) || operation.match_id <= 0 ||
+      !Array.isArray(operation.sets) || !operation.sets.length ||
+      operation.sets.some(row => !Array.isArray(row) || row.length !== 2 ||
+        row.some(v => !Number.isInteger(v) || v < 0 || v > 99) || row[0] === row[1])) {
+    throw new Error("Neplatný opravovaný výsledek.");
+  }
+  if (!nextCopy || !previousCopy || nextCopy.sourceKind !== "local" ||
+      nextCopy.localImportedTournamentId || previousCopy.localImportedTournamentId ||
+      nextCopy.sourceId !== previousCopy.sourceId) {
+    throw new Error("Opravu fronty podporujeme zatím jen před odesláním lokálního turnaje.");
+  }
+  const idb = await openDB();
+  try {
+    let replaced;
+    await new Promise((resolve, reject) => {
+      const tx = idb.transaction([STORE, OP_STORE], "readwrite");
+      const copies = tx.objectStore(STORE);
+      const operations = tx.objectStore(OP_STORE);
+      const currentRequest = copies.get(COPY_KEY);
+      const operationsRequest = operations.getAll();
+      let currentReady = false, operationsReady = false;
+      let current, all;
+      const abort = () => { try { tx.abort(); } catch (_) {} };
+      const verifyAndWrite = () => {
+        if (!currentReady || !operationsReady) return;
+        if (!current || current.sourceId !== previousCopy.sourceId ||
+            current.sourceKind !== "local" || current.localImportedTournamentId ||
+            current.savedAt !== previousCopy.savedAt ||
+            current.byteLength !== previousCopy.byteLength) {
+          abort(); return;
+        }
+        const matches = all.filter(item => item.status === "pending" &&
+          item.tournament_id === previousCopy.sourceId &&
+          item.match_id === operation.match_id && item.action === "submit_result");
+        if (matches.length !== 1 ||
+            all.some(item => item.tournament_id === previousCopy.sourceId &&
+              item.match_id === operation.match_id && item.status !== "pending")) {
+          abort(); return;
+        }
+        // Keep request_id, created_at and queue ordering stable.
+        replaced = { ...matches[0], sets: operation.sets.map(row => [...row]) };
+        copies.put(nextCopy, COPY_KEY);
+        operations.put(replaced);
+      };
+      currentRequest.onsuccess = () => {
+        current = currentRequest.result; currentReady = true; verifyAndWrite();
+      };
+      operationsRequest.onsuccess = () => {
+        all = operationsRequest.result; operationsReady = true; verifyAndWrite();
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error("Chyba IndexedDB při opravě zápasu."));
+      tx.onabort = () => reject(new Error("Oprava nebyla uložena: změnila se SQLite nebo chybí jednoznačná původní operace."));
+    });
+    return replaced;
+  } finally {
+    idb.close();
+  }
+}
+
+async function getPendingOperations() {
+  const idb = await openDB();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = idb.transaction(OP_STORE, "readonly");
+      const req = tx.objectStore(OP_STORE).getAll();
+      req.onsuccess = () => resolve(req.result.filter(item => item.status === "pending"));
+      req.onerror = () => reject(req.error);
+    });
+  } finally {
+    idb.close();
+  }
+}
+
+async function ensureNoPendingOperations() {
+  const pending = await getPendingOperations();
+  if (pending.length) throw new Error(`Nejdřív vyřeš ${pending.length} neodeslaných změn. Přepsání SQLite by je odpojilo od výsledků.`);
+}
+
+// Test-only reset. A downloaded preview file must match every currently pending
+// operation before the SQLite copy and its queue are removed atomically.
+function queueRecord(op) {
+  return {
+    request_id: op.request_id,
+    tournament_id: op.tournament_id,
+    action: op.action,
+    match_id: op.match_id,
+    sets: op.sets,
+    base_revision: op.base_revision,
+    created_at: op.created_at,
+  };
+}
+
+function sameQueue(backupOps, currentOps) {
+  const canonical = (op) => JSON.stringify(queueRecord(op));
+  const a = backupOps.map(canonical).sort();
+  const b = currentOps.map(canonical).sort();
+  return a.length === b.length && a.every((entry, i) => entry === b[i]);
+}
+
+async function deleteCopyWithVerifiedBackup(backup) {
+  const idb = await openDB();
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = idb.transaction([STORE, OP_STORE], "readwrite");
+      const copies = tx.objectStore(STORE);
+      const operations = tx.objectStore(OP_STORE);
+      const copyReq = copies.get(COPY_KEY);
+      const opsReq = operations.getAll();
+      let copy, ops;
+      const fail = () => { try { tx.abort(); } catch (_) {} };
+      copyReq.onsuccess = () => { copy = copyReq.result; };
+      opsReq.onsuccess = () => { ops = opsReq.result; };
+      // All checks and deletes happen in the same transaction: no other tab
+      // can append an operation between verification and deletion.
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error || new Error("Chyba IndexedDB"));
+      tx.onabort = () => reject(new Error("Lokální data se změnila nebo ověření zálohy selhalo. Nic nebylo smazáno."));
+      // Runs after both reads without yielding outside the transaction.
+      const validate = () => {
+        if (copy === undefined || ops === undefined) return;
+        if (!copy || backup.tournament_id !== copy.sourceId ||
+            !Array.isArray(backup.operations) ||
+            backup.format !== "spravaturnaje-pending-operations-preview-v1" ||
+            backup.warning !== "LOCAL_PREVIEW_ONLY_DO_NOT_SUBMIT_TO_LIVE_API") {
+          fail(); return;
+        }
+        const pending = ops.filter((op) => op.status === "pending");
+        if (!pending.length || pending.some((op) => op.tournament_id !== copy.sourceId) ||
+            backup.count !== pending.length || !sameQueue(backup.operations, pending)) {
+          fail(); return;
+        }
+        copies.delete(COPY_KEY);
+        for (const op of pending) operations.delete(op.request_id);
+      };
+      const copySuccess = copyReq.onsuccess;
+      copyReq.onsuccess = () => { copySuccess(); validate(); };
+      const opsSuccess = opsReq.onsuccess;
+      opsReq.onsuccess = () => { opsSuccess(); validate(); };
+    });
+  } finally {
+    idb.close();
+  }
+}
+
+const deleteCopy = async () => {
+  await ensureNoPendingOperations();
+  return transact("readwrite", (store) => store.delete(COPY_KEY));
+};
+

@@ -21,7 +21,8 @@
 .offline-live-groups .offline-groups-feedback { text-align: center; }
 /* Odstranění vnějšího šedého rámečku tabulek skupin */
 
-@media (max-width: 780px) {
+/* Keep the group match table in a full-width column on landscape phones. */
+@media (max-width: 1024px) {
   .offline-live-groups .group-layout-table { grid-template-columns: minmax(0, 1fr); }
   .offline-live-groups .group-left-col, .offline-live-groups .group-right-col { padding: .5rem !important; }
   .offline-live-groups .group-table { width: 100%; }
