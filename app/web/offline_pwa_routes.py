@@ -61,7 +61,7 @@ def offline_python_module(module):
 def offline_asset(filename):
     # Only direct files in app/static/offline; disallow subdirectories, .env etc.
     if '/' in filename or filename.startswith('.') or filename not in {
-        'index.html', 'app.js', 'style.css', 'sw.js',
+        'index.html', 'app.js', 'offline_storage.js', 'style.css', 'sw.js',
         'engine_dry_run.js', 'engine_dry_run.py',
         'offline_create.js', 'offline_create_runtime.js', 'offline_create.py',
         'real_match.js', 'real_match.py', 'real_match_edit.py',
