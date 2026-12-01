@@ -125,7 +125,7 @@ st_groups_json
     }
   }
   function drawGroupSection(title, entries, isMinigroup) {
-    const section = elt("section", null, "offline-live-groups" + (isMinigroup ? " offline-live-minigroup" : ""));
+    const section = elt("section", null, "offline-live-groups" + (isMinigroup ? " offline-live-minigroup offline-live-consolation" : ""));
     section.append(elt("h2", title, "tournament-section-title"));
     if (lastActionText) section.append(elt("p", lastActionText, "offline-groups-feedback"));
     for (const [groupName, group] of Object.entries(entries)) {
