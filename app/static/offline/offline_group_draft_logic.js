@@ -48,6 +48,30 @@ window.OfflineGroupDraftLogic = (() => {
     return groups;
   }
 
+  function fillUnassigned(people, ls, currentGroups) {
+    if (!ls.length) throw new Error("Nejdřív přidej skupiny tlačítkem +.");
+    if (new Set(people.map(key)).size !== people.length) throw new Error("V seznamu jsou duplicitní hráči.");
+    const valid = new Map(people.map(n=>[key(n), n]));
+    const result = Object.fromEntries(ls.map(l=>[l, []]));
+    const assigned = new Set();
+    for (const l of ls) {
+      for (const previous of currentGroups[l] || []) {
+        const k=key(previous);
+        if (!valid.has(k) || assigned.has(k)) continue;
+        result[l].push(valid.get(k));
+        assigned.add(k);
+      }
+      if (result[l].length > 8) throw new Error(`Skupina ${l} už překračuje 8 hráčů.`);
+    }
+    const missing = randomOrder(people.filter(n=>!assigned.has(key(n))));
+    if (missing.length > ls.reduce((n,l)=>n + (8-result[l].length), 0)) throw new Error("Ve skupinách není místo pro všechny nezařazené hráče.");
+    for (const player of missing) {
+      const target = ls.filter(l=>result[l].length<8).sort((a,b)=>result[a].length-result[b].length)[0];
+      result[target].push(player);
+    }
+    return result;
+  }
+
   function forCreation(people, ls, groups, advance) {
     if(new Set(people.map(key)).size!==people.length)throw new Error("Duplicitní jména hráčů.");
     const assigned=new Set(Object.values(groups).flat().map(key));
@@ -61,5 +85,5 @@ window.OfflineGroupDraftLogic = (() => {
     return final;
   }
 
-  return Object.freeze({clean,key,names,letters,reconcile,autoSeed,forCreation});
+  return Object.freeze({clean,key,names,letters,reconcile,autoSeed,fillUnassigned,forCreation});
 })();

@@ -1,3 +1,4 @@
+// PWA settings phase 2: random fill mode and draft return fix.
 // Settings 2.0 phase 1: refresh HTML and draft UI
 // PWA CSS landscape test: refresh cached group styles.
 // PWA release v20: storage extraction, original IndexedDB schema unchanged.

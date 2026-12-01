@@ -79,20 +79,28 @@
       if (!groups[l].length) {const label=document.createElement("span");label.textContent="Prázdná skupina";members.append(label);}
       card.append(title,members);dest.append(card);
     }
-    $("draftSelection").textContent=selected?`Označený hráč: ${selected}. Klepni na skupinu, „Nezařazení“, nebo na koš.`:"Klepni na jméno hráče, potom na cílovou skupinu.";
+    const isAssigned=!!selected && Object.values(groups).some(members=>members.some(n=>key(n)===key(selected)));
+    $("draftSelection").textContent=selected?`Označený hráč: ${selected}. Klepni na skupinu${isAssigned ? ", „Nezařazení“" : ""}, nebo na koš.`:"Klepni na jméno hráče, potom na cílovou skupinu.";
     $("draftRemovePlayer").disabled=!selected;
     $("draftRenamePlayer").disabled=!selected;
     $("draftRemovePlayer").hidden=!selected;
     $("draftRenamePlayer").hidden=!selected;
-    $("draftReturnPlayer").hidden=!selected;
-    $("draftReturnPlayer").disabled=!selected;
+    $("draftReturnPlayer").hidden=!isAssigned;
+    $("draftReturnPlayer").disabled=!isAssigned;
   }
   function autoSeed(){
     reconcile();
     if (!letters().length) { message("Nejdřív přidej skupiny tlačítkem +."); return; }
     try {
-      groups=logic.autoSeed(current(),letters());
-      selected=null;render();message("Skupiny rozlosovány. Nyní je můžeš ručně upravit; turnaj zatím nebyl vytvořen.");
+      const mode=document.querySelector('input[name="offlineSeedMode"]:checked')?.value || "reset_existing";
+      if(mode === "fill_existing") {
+        const count=unassigned().length;
+        groups=logic.fillUnassigned(current(),letters(),groups);
+        selected=null;render();message(count ? `Doplněno ${count} nezařazených hráčů. Existující skupiny zůstaly zachované.` : "Žádní nezařazení hráči k doplnění.");
+      } else {
+        groups=logic.autoSeed(current(),letters());
+        selected=null;render();message("Skupiny přelosovány. Nyní je můžeš ručně upravit; turnaj zatím nebyl vytvořen.");
+      }
     } catch (err) { message(err.message); }
   }
   function renameSelected() {

@@ -213,9 +213,13 @@ body.offline-live-theme .live-setup-submit #createOfflineStatus { text-align:cen
 </div>
 </fieldset>
 <fieldset class="offline-setup-fieldset live-setup-seeding"><legend>Automatické nasazení (Seeding)</legend>
-<p class="small">Náhodně rozdělí hráče do skupin. Rozložení můžeš před vytvořením turnaje upravit ručně.</p>
-<p class="small">Nasazení podle žebříčku zatím offline není dostupné.</p>
-<button id="liveSeedShortcut" type="button">🎲 Rozlosovat a nasadit hráče</button>
+<p class="small">Nasazovat podle: <strong>Zcela náhodně</strong></p>
+<p class="small">Nasazení podle posledního turnaje a celkového žebříčku připravíme až s offline daty pořadí.</p>
+<div class="offline-seed-modes" role="group" aria-label="Režim rozlosování">
+  <label><input type="radio" name="offlineSeedMode" value="reset_existing" checked> Přelosovat všechny do existujících skupin</label>
+  <label><input type="radio" name="offlineSeedMode" value="fill_existing"> Doplnit pouze nezařazené hráče</label>
+</div>
+<button id="liveSeedShortcut" type="button">🎲 Provést rozlosování</button>
 </fieldset>
 </div>
 <fieldset class="offline-setup-fieldset live-setup-past"><legend>Minulé turnaje</legend>
