@@ -1,4 +1,4 @@
-// PWA v27 – oprava počtu zobrazovaných setů
+// PWA v27 – oprava počtu zobrazovaných setů v playoff
 "use strict";
 importScripts("./release.js");
 // Bump SHELL for EVERY deployment of offline assets. Updating sw.js makes
