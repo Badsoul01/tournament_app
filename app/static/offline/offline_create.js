@@ -33,7 +33,8 @@
   const createFieldIds = new Set([
     'newTournamentName', 'newTournamentDate', 'newTournamentLocation',
     'newTournamentGroups', 'newTournamentAdvance', 'newTournamentPlayers',
-    'newGroupFormat', 'newPlayoffFormat', 'newConsolation'
+    'newGroupFormat', 'newPlayoffFormat',
+    'newGroupElimination', 'newPlayoffElimination'
   ]);
   document.addEventListener('focusin', event => {
     if (createFieldIds.has(event.target?.id)) startPrewarm();
@@ -74,9 +75,13 @@
         group_match_format: Number($local('newGroupFormat').value),
         playoff_match_format: Number($local('newPlayoffFormat').value),
         advance_per_group:advance,
-        group_elimination_action:$local('newConsolation').checked?'playoff_b':'KO',
-        playoff_elimination_action:'consolation',groups
+        group_elimination_action:$local('newGroupElimination').value,
+        playoff_elimination_action:$local('newPlayoffElimination').value,groups
       };
+      if (![2, 3, 5].includes(config.group_match_format)) throw new Error('Neplatný formát zápasů ve skupinách.');
+      if (![3, 5].includes(config.playoff_match_format)) throw new Error('Neplatný formát zápasů v playoff.');
+      if (!['KO', 'playoff_b'].includes(config.group_elimination_action)) throw new Error('Nepodporovaná volba nepostupujících hráčů.');
+      if (!['KO', 'consolation'].includes(config.playoff_elimination_action)) throw new Error('Nepodporovaná volba vyřazených hráčů.');
       timing('Validace formuláře a příprava skupin');
       const localUuid = crypto.randomUUID();
       log.textContent = 'Vytvářím skupiny a pavouky původním Python enginem…';

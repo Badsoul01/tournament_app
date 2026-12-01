@@ -1,3 +1,4 @@
+// Settings v26: supported group and playoff rules selectors.
 // Settings v25: auto-create groups does not require existing groups.
 // PWA settings phase 3: auto-create groups and remove duplicate seed action.
 // PWA settings phase 2: random fill mode and draft return fix.
