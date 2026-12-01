@@ -90,9 +90,12 @@
   }
   function autoSeed(){
     reconcile();
-    if (!letters().length) { message("Nejdřív přidej skupiny tlačítkem +."); return; }
     try {
       const mode=document.querySelector('input[name="offlineSeedMode"]:checked')?.value || "reset_existing";
+      if (mode !== "auto_groups" && !letters().length) {
+        message("Nejdřív přidej skupiny tlačítkem +.");
+        return;
+      }
       if(mode === "auto_groups") {
         // Same group-count rule as SetupWizard.auto_seed_players(auto_groups).
         // First calculate and validate, then commit both group count and assignments.

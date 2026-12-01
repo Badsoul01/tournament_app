@@ -1,3 +1,4 @@
+// Settings v25: auto-create groups does not require existing groups.
 // PWA settings phase 3: auto-create groups and remove duplicate seed action.
 // PWA settings phase 2: random fill mode and draft return fix.
 // Settings 2.0 phase 1: refresh HTML and draft UI
