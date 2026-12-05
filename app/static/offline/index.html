@@ -90,7 +90,7 @@ body.offline-live-theme .live-setup-past .offline-player-catalog { width:100%; m
 body.offline-live-theme .live-setup-past .offline-player-catalog h3 { display:none; }
 body.offline-live-theme .live-setup-past .offline-catalog-columns { min-width:0; }
 body.offline-live-theme .live-setup-draft .offline-group-draft { border:1px solid var(--border-color, #33465f); background:rgba(8,20,35,.30); border-radius:6px; padding:16px; margin:0; }
-body.offline-live-theme .live-setup-rules-grid { display:grid; grid-template-columns:minmax(0,2fr) minmax(220px,1fr); gap:20px; margin-bottom:20px; align-items:start; }
+body.offline-live-theme .live-setup-rules-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; margin-bottom:20px; align-items:start; }
 body.offline-live-theme .live-setup-consolation .small { margin-top:12px; }
 body.offline-live-theme .live-setup-submit { border-top:1px solid var(--border-color,#33465f); padding-top:18px; text-align:center; }
 body.offline-live-theme .live-setup-submit .controls { justify-content:center; }
@@ -191,16 +191,41 @@ body.offline-live-theme .live-setup-submit #createOfflineStatus { text-align:cen
 <div class="live-setup-top-grid">
 <div class="live-setup-left">
 <fieldset class="offline-setup-fieldset live-setup-player-input"><legend>Skupiny a hráči</legend>
+<div class="offline-setup-group-toolbar" aria-label="Počet skupin">
+  <span>Počet skupin:</span>
+  <button type="button" id="draftGroupMinus" aria-label="Odebrat skupinu">−</button>
+  <strong id="draftGroupCount" aria-live="polite">0 / 8</strong>
+  <button type="button" id="draftGroupPlus" aria-label="Přidat skupinu">+</button>
+</div>
 <div class="offline-players-manual">
-<label for="newTournamentPlayers">Přidaní hráči / ruční přidání:</label>
-<textarea id="newTournamentPlayers" placeholder="Každého hráče napiš na samostatný řádek" rows="10"></textarea>
-<p class="small">Hráče můžeš psát ručně nebo přidat z minulého turnaje vpravo.</p>
+  <label for="draftPlayerInput">Přidat hráče:</label>
+  <div class="offline-player-entry">
+    <input id="draftPlayerInput" type="text" autocomplete="off" placeholder="Jméno nebo více jmen oddělených čárkou" />
+    <button id="draftAddPlayer" type="button">+ Přidat</button>
+  </div>
+  <textarea id="newTournamentPlayers" hidden aria-hidden="true" tabindex="-1"></textarea>
+  <p class="small">Potvrď Enterem nebo tlačítkem. Hráče můžeš přidat i z minulých turnajů vpravo.</p>
+  <p class="offline-setup-counters" aria-live="polite">
+    Celkem hráčů: <strong id="draftTotalCount">0</strong> ·
+    Nezařazení: <strong id="draftTopUnassignedCount">0</strong> ·
+    Skupiny: <strong id="draftTopGroupCount">0 / 8</strong>
+  </p>
 </div>
 </fieldset>
 <fieldset class="offline-setup-fieldset live-setup-seeding"><legend>Automatické nasazení (Seeding)</legend>
-<p class="small">Náhodně rozdělí hráče do skupin. Rozložení můžeš před vytvořením turnaje upravit ručně.</p>
-<p class="small">Nasazení podle žebříčku zatím offline není dostupné.</p>
-<button id="liveSeedShortcut" type="button">🎲 Rozlosovat a nasadit hráče</button>
+<div class="offline-seed-criteria" role="group" aria-label="Zdroj pořadí pro nasazení">
+  <label><input type="radio" name="offlineSeedCriterion" value="random"> Zcela náhodně</label>
+  <label><input type="radio" name="offlineSeedCriterion" value="last_tournament" checked> Podle posledního turnaje</label>
+  <label><input type="radio" name="offlineSeedCriterion" value="global_rank"> Podle celkového žebříčku</label>
+</div>
+<p class="small" id="offlineSeedStatus" role="status" aria-live="polite">Načítám uložené žebříčky…</p>
+<button type="button" id="offlineSeedRefresh" aria-label="Aktualizovat pořadí (online)" title="Aktualizovat pořadí (online)">⟳</button>
+<div class="offline-seed-modes" role="group" aria-label="Režim rozlosování">
+  <label><input type="radio" name="offlineSeedMode" value="auto_groups" checked> Automaticky vytvořit skupiny a rozlosovat všechny</label>
+  <label><input type="radio" name="offlineSeedMode" value="reset_existing"> Přelosovat všechny do existujících skupin</label>
+  <label><input type="radio" name="offlineSeedMode" value="fill_existing"> Doplnit pouze nezařazené hráče</label>
+</div>
+<button id="liveSeedShortcut" type="button">🎲 Provést rozlosování</button>
 </fieldset>
 </div>
 <fieldset class="offline-setup-fieldset live-setup-past"><legend>Minulé turnaje</legend>
@@ -220,7 +245,7 @@ body.offline-live-theme .live-setup-submit #createOfflineStatus { text-align:cen
 <div aria-live="polite" class="offline-catalog-list" id="playerCatalogPlayers">Vyber turnaj vlevo.</div>
 </div>
 </div>
-<button class="offline-catalog-refresh" id="playerCatalogRefresh" type="button">Aktualizovat hráče (online)</button>
+<button class="offline-catalog-refresh" id="playerCatalogRefresh" type="button" aria-label="Aktualizovat hráče (online)" title="Aktualizovat hráče (online)">⟳</button>
 </div>
 </fieldset>
 </div>
@@ -228,9 +253,9 @@ body.offline-live-theme .live-setup-submit #createOfflineStatus { text-align:cen
 <h3 id="offlineGroupDraftTitle">Příprava skupin</h3>
 <p class="small">Klepni na jméno hráče, potom na název cílové skupiny. Ikona koše hráče odstraní z připravovaného turnaje.</p>
 <div class="offline-draft-toolbar">
-<button id="draftAutoSeed" type="button">Rozlosovat hráče</button>
 <button id="draftClearGroups" type="button">Vrátit všechny mezi nezařazené</button>
-<button aria-label="Smazat označeného hráče" disabled="" id="draftRemovePlayer" title="Smazat označeného hráče" type="button">🗑️ Smazat hráče</button>
+<button id="draftRenamePlayer" type="button" hidden disabled>✏️ Přejmenovat</button>
+<button aria-label="Smazat označeného hráče" hidden disabled id="draftRemovePlayer" title="Smazat označeného hráče" type="button">🗑️ Smazat hráče</button>
 </div>
 <p aria-live="polite" id="draftSelection" role="status">Zatím není vybraný žádný hráč.</p>
 <div class="offline-draft-unassigned">
@@ -241,17 +266,22 @@ body.offline-live-theme .live-setup-submit #createOfflineStatus { text-align:cen
 <p aria-live="polite" id="draftStatus" role="status"></p>
 </div></div>
 <div class="live-setup-rules-grid">
-<fieldset class="offline-setup-fieldset"><legend>Nastavení pravidel turnaje</legend>
+<fieldset class="offline-setup-fieldset live-setup-group-rules">
+<legend>Nastavení pravidel skupin</legend>
 <div class="offline-setting-grid">
-<div class="form-row"><label for="newTournamentGroups">Počet skupin:</label><select id="newTournamentGroups"><option selected="" value="4">4</option><option value="2">2</option><option value="3">3</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option></select></div>
-<div class="form-row"><label for="newTournamentAdvance">Postup ze skupiny:</label><select id="newTournamentAdvance"><option selected="" value="2">2</option><option value="1">1</option><option value="3">3</option><option value="4">4</option></select></div>
-<div class="form-row"><label for="newGroupFormat">Sety ve skupinách:</label><select id="newGroupFormat"><option selected="" value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></div>
-<div class="form-row"><label for="newPlayoffFormat">Sety v playoff:</label><select id="newPlayoffFormat"><option selected="" value="3">3</option><option value="2">2</option><option value="4">4</option><option value="5">5</option></select></div>
+<select id="newTournamentGroups" hidden aria-label="Počet skupin"><option value="0" selected>0</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option></select>
+<div class="form-row"><label for="newGroupFormat">Formát zápasů ve skupinách:</label><select id="newGroupFormat"><option value="2" selected>2 hrané sety</option><option value="3">2 vítězné sety</option><option value="5">3 vítězné sety</option></select></div>
+<div class="form-row"><label for="newTournamentAdvance">Max. počet postupujících ze skupiny:</label><select id="newTournamentAdvance"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option></select></div>
+<div class="form-row"><label for="newGroupElimination">Nepostupující hráči:</label><select id="newGroupElimination"><option value="playoff_b" selected>Playoff B</option><option value="minigroup">Mini-skupina o pořadí</option><option value="KO">Konec v turnaji</option></select></div>
 </div>
+
 </fieldset>
-<fieldset class="offline-setup-fieldset live-setup-consolation"><legend>Útěcha</legend>
-<label class="offline-checkline"><input checked="" id="newConsolation" type="checkbox"/> Vytvořit útěchu (playoff B)</label>
-<p class="small">Zatím je podporováno playoff B. Minitabulku doplníme později.</p>
+<fieldset class="offline-setup-fieldset live-setup-playoff-rules">
+<legend>Nastavení playoff</legend>
+<div class="offline-setting-grid">
+<div class="form-row"><label for="newPlayoffFormat">Formát zápasů v playoff:</label><select id="newPlayoffFormat"><option value="3" selected>2 vítězné sety</option><option value="5">3 vítězné sety</option></select></div>
+<div class="form-row"><label for="newPlayoffElimination">Vyřazení hráči:</label><select id="newPlayoffElimination"><option value="consolation" selected>Dohrávka o pořadí</option><option value="KO">Konec v turnaji</option></select></div>
+</div>
 </fieldset>
 </div>
 <div class="live-setup-submit"><div class="controls"><button id="createOfflineTournament" type="button">Potvrdit skupiny a vytvořit turnaj</button></div><p id="createOfflineStatus" role="status">Připraveno. Před vytvořením nového turnaje zazálohuj nebo dokonči aktuálně uložený turnaj.</p></div>
@@ -309,11 +339,5 @@ body.offline-live-theme .live-setup-submit #createOfflineStatus { text-align:cen
 <script defer src="./offline_groups_live.js?v=performance2"></script>
 <script defer src="./offline_playoff_live.js?v=bye-ui1"></script>
 <script defer src="./offline_results_live.js?v=performance2"></script>
-<script>
-  document.addEventListener('DOMContentLoaded', function () {
-    const shortcut = document.getElementById('liveSeedShortcut');
-    const original = document.getElementById('draftAutoSeed');
-    if (shortcut && original) shortcut.addEventListener('click', function () { original.click(); });
-  });
-</script></body>
+</body>
 </html>

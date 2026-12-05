@@ -1,6 +1,4 @@
-// PWA CSS landscape test: refresh cached group styles.
-// PWA release v20: storage extraction, original IndexedDB schema unchanged.
-// PWA release v19 – group draft logic separated from UI
+// v25 - Settings 2.0 – final minigroup option order
 "use strict";
 importScripts("./release.js");
 // Bump SHELL for EVERY deployment of offline assets. Updating sw.js makes
@@ -86,6 +84,10 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   const local = url.origin === self.location.origin;
   const scopePath = new URL(self.registration.scope).pathname;
+
+  // Žebříčky musí přijít ze serveru, ne z PWA cache.
+  if (local && url.pathname === "/offline/seeding-data") return;
+
   // Never touch regular tournament pages or the Flask API.
   if (local && (!url.pathname.startsWith(scopePath) || url.pathname.startsWith("/api/"))) return;
   if (!local && !EXTERNAL.has(url.hostname)) return;

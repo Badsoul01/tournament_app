@@ -579,11 +579,58 @@ function pwaCompleteStartup(failureMessage = "") {
   pwaShowUpdateToast();
 }
 
+// Wait for the complete read-only tournament presentation, not just the SQLite
+// restore. Attach listeners BEFORE readAndDisplay emits offline:tournament-data.
+// This does not mutate SQLite, IndexedDB, or the pending sync queue.
+function waitForStartupTournamentViews() {
+  const expected = new Set(["groups", "playoff", "results"]);
+  let started = false;
+  let settled = false;
+  let timer;
+  let finish;
+  const events = [
+    ["offline:tournament-data", onTournamentData],
+    ["offline:groups-presented", onGroups],
+    ["offline:playoff-presented", onPlayoff],
+    ["offline:results-presented", onResults],
+  ];
+  const ready = new Promise((resolve) => {
+    finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      for (const [name, handler] of events) window.removeEventListener(name, handler);
+      resolve(ok);
+    };
+  });
+  function onTournamentData() {
+    if (started) return;
+    started = true;
+    const message = document.getElementById("pwaStartupMessage");
+    if (message) message.textContent = "Obnovuji tabulky, playoff a výsledky…";
+  }
+  function markReady(part) {
+    if (!started) return;
+    expected.delete(part);
+    if (!expected.size) finish(true);
+  }
+  function onGroups() { markReady("groups"); }
+  function onPlayoff() { markReady("playoff"); }
+  function onResults() { markReady("results"); }
+  for (const [name, handler] of events) window.addEventListener(name, handler);
+  // Presenter dependency installation can take time on a first launch.
+  // Do not uncover an incomplete tournament silently if it takes too long.
+  timer = setTimeout(() => finish(false), 90000);
+  return { ready, cancel: () => finish(false) };
+}
+
 window.addEventListener("DOMContentLoaded", async () => {
   let bootFailed = false;
+  let views = null;
   try {
     // A prepared worker can take over only during a fresh app startup.
     if (await activateWaitingReleaseAtStartup()) return;
+    views = waitForStartupTournamentViews();
     const resumed = await loadSavedTournament({ quietIfMissing: true });
     if (document.getElementById("error")?.textContent?.trim()) {
       bootFailed = true;
@@ -596,6 +643,16 @@ window.addEventListener("DOMContentLoaded", async () => {
       dateInput.value = localDate.toISOString().slice(0, 10);
     }
     await updateSavedLabel();
+    if (resumed) {
+      // All three presenters use the shared Pyodide runtime in sequence.
+      // The results presenter emits its own completion after the final draw.
+      if (!await views.ready) {
+        bootFailed = true;
+        throw new Error("Zobrazení uloženého turnaje nebylo dokončeno. Zkontroluj konzoli.");
+      }
+    } else {
+      views.cancel();
+    }
     const prepared = await prepareOfflineIfNeeded();
     if (!resumed) {
       // For a new tournament, do not reveal its form before Pyodide is ready.
@@ -606,6 +663,7 @@ window.addEventListener("DOMContentLoaded", async () => {
       }
     }
   } catch (err) {
+    views?.cancel();
     console.error("PWA startup:", err);
     bootFailed = true;
     // Keep the existing detailed status/error fields intact.

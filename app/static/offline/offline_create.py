@@ -25,7 +25,7 @@ if not players or len(set(p.casefold() for p in players)) != len(players) or any
 adv = settings.get('advance_per_group')
 if type(adv) is not int or adv not in (1,2,3,4): raise ValueError('Neplatny pocet postupujicich')
 if any(len(g) <= adv for g in groups.values()): raise ValueError('Ve skupine musi byt vice hracu nez postupujicich (prvni prototyp)')
-if settings.get('group_elimination_action') not in ('KO','playoff_b'): raise ValueError('Neplatna utesha')
+if settings.get('group_elimination_action') not in ('KO','playoff_b', 'minigroup'): raise ValueError('Neplatna utesha')
 if settings.get('playoff_elimination_action') not in ('KO','consolation'): raise ValueError('Neplatne playoff')
 if settings.get('group_match_format') not in (2,3,4,5) or settings.get('playoff_match_format') not in (2,3,4,5): raise ValueError('Neplatny format zapasu')
 if not isinstance(settings.get('name'),str) or not settings['name'].strip(): raise ValueError('Chybi nazev')

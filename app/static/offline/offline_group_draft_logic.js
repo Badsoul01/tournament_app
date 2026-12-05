@@ -48,6 +48,81 @@ window.OfflineGroupDraftLogic = (() => {
     return groups;
   }
 
+  function fillUnassigned(people, ls, currentGroups) {
+    if (!ls.length) throw new Error("Nejdřív přidej skupiny tlačítkem +.");
+    if (new Set(people.map(key)).size !== people.length) throw new Error("V seznamu jsou duplicitní hráči.");
+    const valid = new Map(people.map(n=>[key(n), n]));
+    const result = Object.fromEntries(ls.map(l=>[l, []]));
+    const assigned = new Set();
+    for (const l of ls) {
+      for (const previous of currentGroups[l] || []) {
+        const k=key(previous);
+        if (!valid.has(k) || assigned.has(k)) continue;
+        result[l].push(valid.get(k));
+        assigned.add(k);
+      }
+      if (result[l].length > 8) throw new Error(`Skupina ${l} už překračuje 8 hráčů.`);
+    }
+    const missing = randomOrder(people.filter(n=>!assigned.has(key(n))));
+    if (missing.length > ls.reduce((n,l)=>n + (8-result[l].length), 0)) throw new Error("Ve skupinách není místo pro všechny nezařazené hráče.");
+    for (const player of missing) {
+      const target = ls.filter(l=>result[l].length<8).sort((a,b)=>result[a].length-result[b].length)[0];
+      result[target].push(player);
+    }
+    return result;
+  }
+
+  // Mirrors SetupWizard.auto_seed_players with criterion last_tournament/global_rank.
+  // The ranked top N players go to empty groups A..; remaining players are
+  // shuffled and then placed into the least-filled group (stable A.. tie order).
+  function rankedOrder(people, ranking) {
+    const byName = new Map(Object.entries(ranking || {}).map(([n, score]) => [key(n), score]));
+    return people.slice().sort((a,b) =>
+      (byName.get(key(a)) ?? Infinity) - (byName.get(key(b)) ?? Infinity));
+  }
+  function seedByRanking(people, ls, ranking, currentGroups = null) {
+    if (!ls.length) throw new Error("Nejdřív přidej skupiny.");
+    if (new Set(people.map(key)).size !== people.length) throw new Error("V seznamu jsou duplicitní hráči.");
+    const valid = new Map(people.map(n=>[key(n), n]));
+    const groups = Object.fromEntries(ls.map(l=>[l, []]));
+    const assigned = new Set();
+    if (currentGroups) for (const l of ls) {
+      for (const name of currentGroups[l] || []) {
+        const k=key(name);
+        if (valid.has(k) && !assigned.has(k)) {
+          groups[l].push(valid.get(k));assigned.add(k);
+        }
+      }
+      if (groups[l].length>8) throw new Error(`Skupina ${l} překračuje 8 hráčů.`);
+    }
+    const pending = rankedOrder(people.filter(n=>!assigned.has(key(n))), ranking);
+    if (pending.length>ls.reduce((sum,l)=>sum+8-groups[l].length,0))
+      throw new Error("Ve skupinách není místo pro všechny hráče.");
+    const empty = ls.filter(l=>groups[l].length===0);
+    const topCount = Math.min(empty.length, pending.length);
+    for(let i=0;i<topCount;i++) groups[empty[i]].push(pending[i]);
+    // Python wizard uses random.shuffle for every player outside top seeds.
+    for (const player of randomOrder(pending.slice(topCount))) {
+      const target=ls.filter(l=>groups[l].length<8).sort((a,b)=>groups[a].length-groups[b].length)[0];
+      if(!target)throw new Error("Skupiny jsou plné.");
+      groups[target].push(player);
+    }
+    return groups;
+  }
+
+  // Mirrors SetupWizard.auto_seed_players(seed_mode="auto_groups"):
+  // floor(total players / 3), clamped to 1..8 (GROUPS_RULES).
+  function autoGroupCount(playerCount) {
+    const count=Number(playerCount);
+    if (!Number.isInteger(count) || count < 3) {
+      throw new Error("Automatické vytvoření vyžaduje alespoň 3 hráče.");
+    }
+    if (count > 64) {
+      throw new Error("Pro více než 64 hráčů nestačí maximálně 8 skupin po 8.");
+    }
+    return Math.max(1,Math.min(Math.floor(count/3),8));
+  }
+
   function forCreation(people, ls, groups, advance) {
     if(new Set(people.map(key)).size!==people.length)throw new Error("Duplicitní jména hráčů.");
     const assigned=new Set(Object.values(groups).flat().map(key));
@@ -61,5 +136,5 @@ window.OfflineGroupDraftLogic = (() => {
     return final;
   }
 
-  return Object.freeze({clean,key,names,letters,reconcile,autoSeed,forCreation});
+  return Object.freeze({clean,key,names,letters,reconcile,autoSeed,fillUnassigned,seedByRanking,autoGroupCount,forCreation});
 })();

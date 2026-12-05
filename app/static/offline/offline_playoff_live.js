@@ -134,7 +134,7 @@ st_playoff_json
       .filter(row => Number(row.match_id) === Number(match.match_id))
       .sort((a, b) => Number(a.set_number) - Number(b.set_number)) : [];
     const fmt = Number(match.match_format || lastData?.tournaments?.[0]?.playoff_match_format || 3);
-    const lines = Math.min(5, Math.max(1, fmt + 1));
+    const lines = Math.min(5, Math.max(1, fmt));
     for (let i = 1; i <= lines; i++) {
       const row = elt("label", null, "offline-playoff-set-row");
       row.append(elt("span", `${i}. set:`));

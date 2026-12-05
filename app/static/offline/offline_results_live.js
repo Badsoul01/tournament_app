@@ -107,7 +107,14 @@ st_results_json
         }
         if (revision === expected || !latest) break;
       } while (true);
-    } finally { running = false; }
+    } finally {
+      running = false;
+      // Startup must wait for results even when the presenter reports an error.
+      // The failure is already visible in its results section and console.
+      window.dispatchEvent(new CustomEvent("offline:results-presented", {
+        detail: { version: revision, ok: !errorText }
+      }));
+    }
   }
   // Match commits broadcast data; wait for the groups and playoff presenters
   // to release their shared Pyodide runtime before calculating results.
