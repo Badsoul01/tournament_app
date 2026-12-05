@@ -52,6 +52,52 @@
     };
   }
 
+  // Recovery mode: reconstruct a deterministic import preview from a complete
+  // SQLite snapshot. Do NOT write fabricated operations into IndexedDB.
+  // UUIDv5 values depend on the permanent local tournament UUID and match ID,
+  // so retrying the same import produces the same digest on the server.
+  async function recoverPreviewFromSQLite(py, copy, realMatches) {
+    const recovered = JSON.parse(await py.runPythonAsync(String.raw`
+import sqlite3, json, uuid
+con = sqlite3.connect('/tmp/lab194b.sqlite')
+con.row_factory = sqlite3.Row
+try:
+    identity = [dict(row) for row in con.execute('SELECT * FROM offline_local_identity')]
+    if len(identity) != 1 or identity[0]['server_tournament_id'] is not None:
+        raise ValueError('SQLite nemá jednoznačnou nepřenesenou lokální identitu.')
+    tournament_uuid = str(uuid.UUID(identity[0]['local_uuid']))
+    rows = con.execute('''SELECT m.id, s.set_number, s.score_a, s.score_b
+                          FROM matches m JOIN match_results s ON s.match_id = m.id
+                          WHERE m.player_a_id IS NOT NULL AND m.player_b_id IS NOT NULL
+                          ORDER BY m.id, s.set_number''').fetchall()
+    by_match = {}
+    for r in rows:
+        by_match.setdefault(r['id'], []).append([r['score_a'], r['score_b']])
+    operations = []
+    for match_id in sorted(by_match):
+        operations.append({
+          'request_id': str(uuid.uuid5(uuid.NAMESPACE_URL, 'spravaturnaje:local-import-recovery:' + tournament_uuid + ':' + str(match_id))),
+          'tournament_id': int(con.execute('SELECT id FROM tournaments').fetchone()[0]),
+          'action': 'submit_result',
+          'match_id': match_id,
+          'sets': by_match[match_id],
+          'base_revision': None,
+          'created_at': identity[0]['created_at_utc'],
+        })
+    result = json.dumps({'local_uuid': tournament_uuid, 'operations': operations})
+finally:
+    con.close()
+result
+`));
+    if (recovered.operations.length !== realMatches.length ||
+        new Set(recovered.operations.map(op => op.match_id)).size !== realMatches.length ||
+        recovered.operations.some(op => op.tournament_id !== copy.sourceId ||
+          !realMatches.some(match => match.id === op.match_id))) {
+      throw new Error('Z výsledků SQLite se nepodařilo sestavit úplný náhled operací.');
+    }
+    return recovered.operations;
+  }
+
   // After a confirmed server import, remove the local tournament and its
   // queue in ONE IndexedDB transaction. Never delete on a network error.
   // Old "synced" entries are history from earlier tournaments and may reuse
@@ -151,8 +197,9 @@
       }
       const allPending = await getPendingOperations();
       if (allPending.some(op => op.tournament_id !== copy.sourceId)) throw new Error('Fronta obsahuje operace jiného turnaje.');
-      const ops = allPending.slice().sort((a, b) => a.created_at.localeCompare(b.created_at));
-      if (!ops.length) throw new Error('Fronta je prázdná; není co ukončovat.');
+      const queuedOps = allPending.slice().sort((a, b) => a.created_at.localeCompare(b.created_at));
+      let ops = queuedOps;
+      let recoveredFromSQLite = false;
       if (!navigator.onLine) throw new Error('Zařízení je offline. Výsledky jsou bezpečně uložené; ukonči turnaj po návratu připojení.');
       status.textContent = 'Ověřuji dokončení turnaje…';
       const py = await getRuntime();
@@ -192,6 +239,14 @@
       }
 
       const realIds = new Set(realMatches.map(match => match.id));
+      if (!queuedOps.length) {
+        if (!window.confirm('Fronta je prázdná.\n\nTento režim vytvoří pouze jednorázový synchronizační náhled ze všech výsledků uložených v SQLite. Původní SQLite ani fronta se nezmění.\n\nPokračovat v obnově importovaného turnaje?')) {
+          status.textContent = 'Obnova zrušena; lokální data zůstala zachována.';
+          return;
+        }
+        ops = await recoverPreviewFromSQLite(py, copy, realMatches);
+        recoveredFromSQLite = true;
+      }
       if (ops.length !== realMatches.length ||
           new Set(ops.map(op => op.match_id)).size !== ops.length ||
           ops.some(op => !realIds.has(op.match_id) || op.action !== 'submit_result')) {
@@ -201,7 +256,7 @@
       const preview = previewFromQueue(copy, ops);
       const queueJSON = JSON.stringify(preview);
       if (new Blob([queueJSON]).size > 256 * 1024) throw new Error('Fronta překračuje povolený limit.');
-      if (!window.confirm(`UKONČIT lokální turnaj a přenést jej na ${destination} server?\n\n${matches.length} dokončených pozic (z toho ${realMatches.length} skutečných zápasů), ${ops.length} výsledků.${isProduction ? "\nTurnaj se uloží do hlavní databáze." : "\nProdukční databáze se nemění."}`)) {
+      if (!window.confirm(`UKONČIT lokální turnaj a přenést jej na ${destination} server?\n\n${matches.length} dokončených pozic (z toho ${realMatches.length} skutečných zápasů), ${ops.length} výsledků${recoveredFromSQLite ? ' (obnovených ze SQLite)' : ''}.${isProduction ? "\nTurnaj se uloží do hlavní databáze." : "\nProdukční databáze se nemění."}`)) {
         status.textContent = 'Ukončení zrušeno. Lokální data zůstávají uložená.';
         return;
       }
@@ -224,7 +279,7 @@
         throw new Error(result?.message || `Server vrátil HTTP ${response.status}. Zkontroluj odpověď importního endpointu.`);
       }
       try {
-        await removeConfirmedLocalTournament(copy, ops, Number(result.tournament_id));
+        await removeConfirmedLocalTournament(copy, queuedOps, Number(result.tournament_id));
       } catch (err) {
         throw new Error(`Server turnaj #${result.tournament_id} převzal, ale lokální úklid selhal: ${err.message}. Data zůstala uložená; opakování importu je bezpečné.`);
       }
