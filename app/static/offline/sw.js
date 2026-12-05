@@ -1,4 +1,4 @@
-// v25 - Settings 2.0 – final minigroup option order
+// v37 - Settings 2.0 – final minigroup option order
 "use strict";
 importScripts("./release.js");
 // Bump SHELL for EVERY deployment of offline assets. Updating sw.js makes
