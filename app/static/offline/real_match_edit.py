@@ -15,12 +15,20 @@ WORK = '/tmp/lab202_work.sqlite'
 
 
 def snapshot_finished(conn, tournament_id):
-    """Protect ALL previously finished matches, including downstream branches."""
+    """Protect finished group matches and genuinely played downstream matches."""
     rows = conn.execute('''
         SELECT id, group_id, bracket_id, player_a_id, player_b_id,
                     winner_id, is_finished, match_type
         FROM matches
-        WHERE tournament_id=? AND is_finished=1
+        WHERE tournament_id=?
+            AND is_finished=1
+            AND (
+                group_id IS NOT NULL
+                OR (
+                    player_a_id IS NOT NULL
+                    AND player_b_id IS NOT NULL
+                )
+            )
     ''', (tournament_id,)).fetchall()
     result = {}
     for row in rows:
