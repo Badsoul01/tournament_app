@@ -1,4 +1,4 @@
-// PWA v31 – oprava validace minitabulky //
+// PWA v31 – čekání na obnovení turnaje
 "use strict";
 importScripts("./release.js");
 // Bump SHELL for EVERY deployment of offline assets. Updating sw.js makes
