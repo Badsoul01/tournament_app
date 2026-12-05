@@ -32,8 +32,13 @@
 </div>
 </fieldset>
 <fieldset class="offline-setup-fieldset live-setup-seeding"><legend>Automatické nasazení (Seeding)</legend>
-<p class="small">Nasazovat podle: <strong>Zcela náhodně</strong></p>
-<p class="small">Nasazení podle posledního turnaje a celkového žebříčku připravíme až s offline daty pořadí.</p>
+<div class="offline-seed-criteria" role="group" aria-label="Zdroj pořadí pro nasazení">
+  <label><input type="radio" name="offlineSeedCriterion" value="random" checked> Zcela náhodně</label>
+  <label><input type="radio" name="offlineSeedCriterion" value="last_tournament"> Podle posledního turnaje</label>
+  <label><input type="radio" name="offlineSeedCriterion" value="global_rank"> Podle celkového žebříčku</label>
+</div>
+<p class="small" id="offlineSeedStatus" role="status" aria-live="polite">Načítám uložené žebříčky…</p>
+<button type="button" id="offlineSeedRefresh">Aktualizovat pořadí (online)</button>
 <div class="offline-seed-modes" role="group" aria-label="Režim rozlosování">
   <label><input type="radio" name="offlineSeedMode" value="auto_groups" checked> Automaticky vytvořit skupiny a rozlosovat všechny</label>
   <label><input type="radio" name="offlineSeedMode" value="reset_existing"> Přelosovat všechny do existujících skupin</label>
@@ -86,9 +91,9 @@
 <select id="newTournamentGroups" hidden aria-label="Počet skupin"><option value="0" selected>0</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option></select>
 <div class="form-row"><label for="newGroupFormat">Formát zápasů ve skupinách:</label><select id="newGroupFormat"><option value="2" selected>2 hrané sety</option><option value="3">2 vítězné sety</option><option value="5">3 vítězné sety</option></select></div>
 <div class="form-row"><label for="newTournamentAdvance">Max. počet postupujících ze skupiny:</label><select id="newTournamentAdvance"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option></select></div>
-<div class="form-row"><label for="newGroupElimination">Nepostupující hráči:</label><select id="newGroupElimination"><option value="playoff_b" selected>Playoff B</option><option value="minigroup">Mini-skupina o pořadí</option><option value="KO">Konec v turnaji</option></select></div>
+<div class="form-row"><label for="newGroupElimination">Nepostupující hráči:</label><select id="newGroupElimination"><option value="playoff_b" selected>Playoff B</option><option value="KO">Konec v turnaji</option></select></div>
 </div>
-<p class="small">Minitabulka používá stejný formát setů jako základní skupiny.</p>
+<p class="small">Mini-skupina o pořadí zatím není podporovaná offline generátorem.</p>
 </fieldset>
 <fieldset class="offline-setup-fieldset live-setup-playoff-rules">
 <legend>Nastavení playoff</legend>

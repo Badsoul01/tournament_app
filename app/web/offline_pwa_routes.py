@@ -4,7 +4,7 @@ Register from create_app() exclusively when OFFLINE_SYNC_STAGING=1.
 Never expose arbitrary project files; only the approved Python engine modules.
 """
 from pathlib import Path
-from flask import Blueprint, current_app, abort, send_from_directory
+from flask import Blueprint, current_app, abort, send_from_directory, jsonify
 
 offline_pwa_bp = Blueprint("offline_pwa", __name__, url_prefix="/offline")
 
@@ -42,6 +42,38 @@ def offline_phase_page():
     # Shared shell: each view reads the same IndexedDB SQLite.
     response = send_from_directory(_asset_dir(), "index.html")
     response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+
+
+@offline_pwa_bp.get("/seeding-data")
+def offline_seeding_data():
+    """Current public seeding maps; staging PWA, not part of shell cache.
+
+    This is derived from the exact same query as SetupWizard, not from
+    the in-progress local tournament. The frontend stores it separately.
+    """
+    from datetime import datetime, timezone
+    from app.services.utils.queries import get_players_ranking_map
+    from app.models.models import Tournament as TournamentModel
+
+    last = (TournamentModel.query.filter_by(is_finished=True)
+            .order_by(TournamentModel.date.desc(), TournamentModel.id.desc())
+            .first())
+    response = jsonify({
+        "schema_version": 1,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "last_tournament": {
+            "tournament": ({"id": last.id, "name": last.name,
+                            "date": last.date.date().isoformat() if hasattr(last.date, "date")
+                            else str(last.date)} if last else None),
+            "ranking": get_players_ranking_map("last_tournament"),
+        },
+        "global_rank": {"ranking": get_players_ranking_map("global_rank")},
+    })
+    response.headers["Cache-Control"] = "no-store, private"
+    response.headers["X-Content-Type-Options"] = "nosniff"
     return response
 
 

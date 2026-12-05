@@ -1,2 +1,2 @@
 "use strict";
-self.PWA_RELEASE = "v32";
+self.PWA_RELEASE = "v33";

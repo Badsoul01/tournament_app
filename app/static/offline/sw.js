@@ -1,4 +1,4 @@
-// PWA v31 – čekání na obnovení turnaje
+// PWA v33 úprava seedingu
 "use strict";
 importScripts("./release.js");
 // Bump SHELL for EVERY deployment of offline assets. Updating sw.js makes
@@ -84,6 +84,10 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   const local = url.origin === self.location.origin;
   const scopePath = new URL(self.registration.scope).pathname;
+
+  // Žebříčky musí přijít ze serveru, ne z PWA cache.
+  if (local && url.pathname === "/offline/seeding-data") return;
+
   // Never touch regular tournament pages or the Flask API.
   if (local && (!url.pathname.startsWith(scopePath) || url.pathname.startsWith("/api/"))) return;
   if (!local && !EXTERNAL.has(url.hostname)) return;

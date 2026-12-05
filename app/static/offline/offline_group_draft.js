@@ -16,6 +16,40 @@
   const names = () => logic.names(source.value);
   const letters = () => logic.letters($("newTournamentGroups").value);
   let groups = {}, selected = null;
+  const SEEDING = window.OfflinePlayerCatalogData;
+  let seedingSnapshot = null;
+  let seedingUpdating = false;
+  const seedCriterion = () => document.querySelector('input[name="offlineSeedCriterion"]:checked')?.value || "random";
+  const seedStatus = text => { if ($("offlineSeedStatus")) $("offlineSeedStatus").textContent = text; };
+  function setSnapshot(data) {
+    seedingSnapshot = SEEDING.validateSeedingData(data);
+    const date = new Date(data.updated_at).toLocaleString("cs-CZ");
+    const last = data.last_tournament.tournament;
+    seedStatus(`Žebříčky uloženy: ${date} · poslední turnaj: ${last ? last.name : "není dostupný"}${seedingUpdating ? " · aktualizuji…" : ""}`);
+  }
+  async function initializeSeeding() {
+    if (!SEEDING) {seedStatus("Úložiště žebříčku není dostupné.");return;}
+    try {
+      const cached=await SEEDING.readSeedingCache();
+      if (cached) setSnapshot(cached);
+      else seedStatus("Žebříčky nejsou zatím uložené.");
+    } catch (err) {seedStatus(`Nepodařilo se načíst žebříčky: ${err.message}`);}
+    if (navigator.onLine) void refreshSeeding();
+  }
+  async function refreshSeeding() {
+    if (seedingUpdating || !SEEDING) return;
+    seedingUpdating=true;
+    seedStatus(seedingSnapshot ? "Aktualizuji žebříčky… uložená data zůstávají dostupná." : "Stahuji žebříčky…");
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),5000);
+    try {
+      const data=await SEEDING.fetchSeedingData(controller.signal);
+      await SEEDING.writeSeedingCache(data);
+      setSnapshot(data);
+    } catch(err) {
+      seedStatus(`${seedingSnapshot ? "Používám poslední uložené pořadí." : "Žebříčky zatím nejsou dostupné."} ${err.name==="AbortError" ? "Server neodpovídá." : err.message}`);
+    } finally {clearTimeout(timeout);seedingUpdating=false;}
+  }
   let groupCount = 0;
   const current = () => names();
   const allAssigned = () => Object.values(groups).flat();
@@ -96,12 +130,22 @@
         message("Nejdřív přidej skupiny tlačítkem +.");
         return;
       }
+      const criterion = seedCriterion();
+      let ranking = null;
+      if (criterion !== "random") {
+        if (!seedingSnapshot) throw new Error("Nejdřív aktualizuj žebříčky online. Bez uložených dat nelze tento režim použít.");
+        if (criterion === "last_tournament" && !seedingSnapshot.last_tournament.tournament)
+          throw new Error("Žádný dokončený turnaj pro nasazení není dostupný.");
+        ranking = seedingSnapshot[criterion]?.ranking;
+        if (!ranking || !Object.keys(ranking).length)
+          throw new Error("Zvolený žebříček zatím neobsahuje žádné pořadí.");
+      }
       if(mode === "auto_groups") {
         // Same group-count rule as SetupWizard.auto_seed_players(auto_groups).
         // First calculate and validate, then commit both group count and assignments.
         const count=logic.autoGroupCount(current().length);
         const nextLetters=logic.letters(count);
-        const nextGroups=logic.autoSeed(current(),nextLetters);
+        const nextGroups=ranking ? logic.seedByRanking(current(),nextLetters,ranking) : logic.autoSeed(current(),nextLetters);
         $("newTournamentGroups").value=String(count);
         groups=nextGroups;
         selected=null;
@@ -109,10 +153,10 @@
         message(`Automaticky vytvořeno ${count} skupin a rozlosováno ${current().length} hráčů.`);
       } else if(mode === "fill_existing") {
         const count=unassigned().length;
-        groups=logic.fillUnassigned(current(),letters(),groups);
+        groups=ranking ? logic.seedByRanking(current(),letters(),ranking,groups) : logic.fillUnassigned(current(),letters(),groups);
         selected=null;render();message(count ? `Doplněno ${count} nezařazených hráčů. Existující skupiny zůstaly zachované.` : "Žádní nezařazení hráči k doplnění.");
       } else {
-        groups=logic.autoSeed(current(),letters());
+        groups=ranking ? logic.seedByRanking(current(),letters(),ranking) : logic.autoSeed(current(),letters());
         selected=null;render();message("Skupiny přelosovány. Nyní je můžeš ručně upravit; turnaj zatím nebyl vytvořen.");
       }
     } catch (err) { message(err.message); }
@@ -177,6 +221,7 @@
   back.hidden=true;
   back.addEventListener("click",()=>move(null));toolbar.before(back);
   $("liveSeedShortcut").addEventListener("click",autoSeed);
+  $("offlineSeedRefresh")?.addEventListener("click",()=>void refreshSeeding());
   $("draftClearGroups").addEventListener("click",()=>{reconcile();groups=Object.fromEntries(letters().map(l=>[l,[]]));selected=null;render();message("Všichni hráči vráceni mezi nezařazené.");});
   $("draftRemovePlayer").addEventListener("click",removeSelected);
   $("draftRenamePlayer").addEventListener("click",renameSelected);
@@ -192,4 +237,5 @@
   // The create handler reads this only when the user explicitly clicks Create.
   window.offlineGroupDraft={getGroupsForCreation};
   render();
+  void initializeSeeding(); // cache-first; background network never blocks startup
 })();
