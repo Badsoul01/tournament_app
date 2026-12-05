@@ -33,12 +33,12 @@
 </fieldset>
 <fieldset class="offline-setup-fieldset live-setup-seeding"><legend>Automatické nasazení (Seeding)</legend>
 <div class="offline-seed-criteria" role="group" aria-label="Zdroj pořadí pro nasazení">
-  <label><input type="radio" name="offlineSeedCriterion" value="random" checked> Zcela náhodně</label>
-  <label><input type="radio" name="offlineSeedCriterion" value="last_tournament"> Podle posledního turnaje</label>
+  <label><input type="radio" name="offlineSeedCriterion" value="random"> Zcela náhodně</label>
+  <label><input type="radio" name="offlineSeedCriterion" value="last_tournament" checked> Podle posledního turnaje</label>
   <label><input type="radio" name="offlineSeedCriterion" value="global_rank"> Podle celkového žebříčku</label>
 </div>
 <p class="small" id="offlineSeedStatus" role="status" aria-live="polite">Načítám uložené žebříčky…</p>
-<button type="button" id="offlineSeedRefresh">Aktualizovat pořadí (online)</button>
+<button type="button" id="offlineSeedRefresh" aria-label="Aktualizovat pořadí (online)" title="Aktualizovat pořadí (online)">⟳</button>
 <div class="offline-seed-modes" role="group" aria-label="Režim rozlosování">
   <label><input type="radio" name="offlineSeedMode" value="auto_groups" checked> Automaticky vytvořit skupiny a rozlosovat všechny</label>
   <label><input type="radio" name="offlineSeedMode" value="reset_existing"> Přelosovat všechny do existujících skupin</label>
@@ -64,7 +64,7 @@
 <div aria-live="polite" class="offline-catalog-list" id="playerCatalogPlayers">Vyber turnaj vlevo.</div>
 </div>
 </div>
-<button class="offline-catalog-refresh" id="playerCatalogRefresh" type="button">Aktualizovat hráče (online)</button>
+<button class="offline-catalog-refresh" id="playerCatalogRefresh" type="button" aria-label="Aktualizovat hráče (online)" title="Aktualizovat hráče (online)">⟳</button>
 </div>
 </fieldset>
 </div>

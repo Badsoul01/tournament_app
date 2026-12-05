@@ -1,4 +1,4 @@
-// PWA v33 úprava seedingu
+// PWA v34 – kompaktní aktualizační tlačítka a výchozí seeding
 "use strict";
 importScripts("./release.js");
 // Bump SHELL for EVERY deployment of offline assets. Updating sw.js makes

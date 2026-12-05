@@ -30,3 +30,32 @@ body.offline-live-theme .offline-draft-toolbar button[hidden] {display:none!impo
 body.offline-live-theme .offline-seed-modes {display:grid;gap:.65rem;margin:.75rem 0 1rem}
 body.offline-live-theme .offline-seed-modes label {display:flex;align-items:flex-start;gap:.5rem;cursor:pointer}
 body.offline-live-theme .offline-seed-modes input {flex:0 0 auto;margin-top:.2rem}
+
+/* Seeding UI v33: compact refresh controls */
+body.offline-live-theme .live-setup-seeding,
+body.offline-live-theme #playerCatalogPanel { position: relative; }
+body.offline-live-theme #offlineSeedRefresh,
+body.offline-live-theme #playerCatalogRefresh {
+  position: absolute;
+  top: .35rem;
+  right: .65rem;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  width: 2.3rem;
+  min-width: 2.3rem;
+  max-width: 2.3rem;
+  height: 2.3rem;
+  min-height: 2.3rem;
+  padding: 0;
+  margin: 0;
+  border-radius: 6px;
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+  z-index: 1;
+}
+body.offline-live-theme .live-setup-seeding { padding-top: 2.7rem; }
+body.offline-live-theme #playerCatalogPanel { padding-top: 2.7rem; }
+body.offline-live-theme #offlineSeedRefresh:focus-visible,
+body.offline-live-theme #playerCatalogRefresh:focus-visible { outline: 2px solid #c7e7ff; outline-offset: 2px; }
