@@ -1,4 +1,4 @@
-// v37 - Settings 2.0 – final minigroup option order
+// v39 - automatic PWA release
 "use strict";
 importScripts("./release.js");
 // Bump SHELL for EVERY deployment of offline assets. Updating sw.js makes
