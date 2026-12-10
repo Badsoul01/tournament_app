@@ -32,7 +32,7 @@
   }
   const createFieldIds = new Set([
     'newTournamentName', 'newTournamentDate', 'newTournamentLocation',
-    'newTournamentGroups', 'newTournamentAdvance', 'newTournamentPlayers',
+    'newTournamentGroups', 'newTournamentAdvance', 'newSingleGroupPlayoffCount', 'newTournamentPlayers',
     'newGroupFormat', 'newPlayoffFormat',
     'newGroupElimination', 'newPlayoffElimination'
   ]);
@@ -58,24 +58,29 @@
       const name = $local('newTournamentName').value.trim();
       const date = $local('newTournamentDate').value;
       const groupCount = Number($local('newTournamentGroups').value);
-      const advance = Number($local('newTournamentAdvance').value);
+      const singleGroup = groupCount === 1;
+      const advance = Number($local(singleGroup ? 'newSingleGroupPlayoffCount' : 'newTournamentAdvance').value);
       const raw = $local('newTournamentPlayers').value.split(/[\n,;]+/).map(s => s.trim()).filter(Boolean);
       if (!name || !date) throw new Error('Vyplň název a datum.');
-      if (!Number.isInteger(groupCount) || groupCount < 2 || groupCount > 8) throw new Error('Zadej 2–8 skupin.');
-      if (raw.length < groupCount * 2) throw new Error(`Pro ${groupCount} skupin potřebujeme alespoň ${groupCount*2} hráčů.`);
-      if (raw.length > groupCount * 8) throw new Error('Příliš mnoho hráčů pro zvolený počet skupin.');
+      if (!Number.isInteger(groupCount) || groupCount < 1 || groupCount > 8) throw new Error('Zadej 1–8 skupin.');
+      const minPlayers = singleGroup ? 3 : groupCount*2;
+      const maxPlayers = singleGroup ? 16 : groupCount*8;
+      if (raw.length < minPlayers || raw.length > maxPlayers) throw new Error(`Pro ${groupCount} skupin potřebujeme ${minPlayers} až ${maxPlayers} hráčů.`);
+      if (singleGroup ? ![0,2,4,6,7,8].includes(advance) : ![1,2,3,4].includes(advance))
+        throw new Error('Neplatný počet postupujících.');
       if (new Set(raw.map(s => s.toLocaleLowerCase('cs'))).size !== raw.length) throw new Error('Některá jména se opakují.');
       // Group preparation is a separate, editable step. No implicit draw on Create.
       if (!window.offlineGroupDraft) throw new Error('Příprava skupin není načtená. Obnov stránku a zkontroluj offline_group_draft.js.');
       const groups = window.offlineGroupDraft.getGroupsForCreation();
-      if (Object.values(groups).some(g => g.length <= advance)) throw new Error('V každé skupině musí zůstat více hráčů než postupujících.');
+      if (!singleGroup && Object.values(groups).some(g => g.length <= advance)) throw new Error('V každé skupině musí zůstat více hráčů než postupujících.');
       const config = {
         name,date,location:$local('newTournamentLocation').value.trim(),
         include_in_global_stats:false,
         group_match_format: Number($local('newGroupFormat').value),
         playoff_match_format: Number($local('newPlayoffFormat').value),
-        advance_per_group:advance,
-        group_elimination_action:$local('newGroupElimination').value,
+        advance_per_group:singleGroup ? 2 : advance,
+        single_group_playoff_count:singleGroup ? advance : 0,
+        group_elimination_action:singleGroup && advance===0 ? 'KO' : $local('newGroupElimination').value,
         playoff_elimination_action:$local('newPlayoffElimination').value,groups
       };
       if (![2, 3, 5].includes(config.group_match_format)) throw new Error('Neplatný formát zápasů ve skupinách.');
@@ -84,7 +89,7 @@
       if (!['KO', 'consolation'].includes(config.playoff_elimination_action)) throw new Error('Nepodporovaná volba vyřazených hráčů.');
       timing('Validace formuláře a příprava skupin');
       const localUuid = crypto.randomUUID();
-      log.textContent = 'Vytvářím skupiny a pavouky původním Python enginem…';
+      log.textContent = singleGroup && advance===0 ? 'Vytvářím turnaj bez playoff…' : 'Vytvářím skupiny a pavouky původním Python enginem…';
       // Použij stejnou přípravu, která mohla proběhnout už během vyplňování.
       // Když uživatel klikne dřív, počkáme na ni; nikdy nespouštíme dvě kopie.
       const {py, code} = await prepareCreateRuntime();
