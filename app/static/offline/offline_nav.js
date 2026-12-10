@@ -77,6 +77,13 @@
     return Boolean(data?.brackets?.some(b => b.is_consolation) ||
       data?.groups?.some(g => g.is_consolation));
   }
+
+  function hasMainPlayoff(data) {
+    return Boolean(
+        data?.brackets?.some(b => !b.is_consolation)
+    );
+  }
+
   function nextPhase(data) {
     if (!data) return "groups";
     const matches = data.matches || [];
@@ -95,10 +102,22 @@
     notice.hidden = !hasTournament;
     for (const link of nav.querySelectorAll("a")) {
       const slug = link.dataset.offlinePage;
-      link.hidden = !hasTournament || (slug === "consolation" && !hasConsolation(latestData));
+      link.hidden = !hasTournament || (slug === "playoff" && latestData && !hasMainPlayoff(latestData))
+        || (slug === "consolation" && latestData && !hasConsolation(latestData));
       if (slug === current) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     }
+    if (
+        hasTournament && latestData &&
+        (
+            (current === "playoff" && !hasMainPlayoff(latestData)) ||
+            (current === "consolation" && !hasConsolation(latestData))
+        )
+    ) {
+        route(nextPhase(latestData), true);
+        return;
+    }
+
     if (workspace) workspace.hidden = hasTournament && current !== "";
     if (creator) creator.hidden = hasTournament ? current !== "" : false;
     if (staging) staging.hidden = !hasTournament || current !== "results";
@@ -117,10 +136,6 @@
       }
     }
     notice.textContent = "Výsledky se ukládají do tohoto zařízení. Na server se samy neodesílají.";
-    // The current URL may point to a phase that does not exist for this event.
-    if (hasTournament && current === "consolation" && latestData && !hasConsolation(latestData)) {
-      route(nextPhase(latestData), true);
-    }
   }
   nav.addEventListener("click", event => {
     const a = event.target.closest("a[data-offline-page]");
