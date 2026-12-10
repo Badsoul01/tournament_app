@@ -142,6 +142,31 @@
         message("Nejdřív přidej skupiny tlačítkem +.");
         return;
       }
+      // With exactly one existing group there is no seeding decision to make:
+      // everyone belongs to A. Skip ranking checks even if the selected
+      // last-tournament/global ranking is unavailable or empty.
+      // auto_groups deliberately retains its original group-creation logic.
+      if (mode !== "auto_groups" && letters().length === 1) {
+        const people = current();
+        if (people.length > 16) {
+          throw new Error("Do jedné skupiny lze přiřadit nejvýše 16 hráčů.");
+        }
+        if (mode === "fill_existing") {
+          const count = unassigned().length;
+          // Reconciled groups keep existing placements, and missing players
+          // are appended without shuffling or dropping anyone.
+          groups = {A: [...groups.A, ...unassigned()]};
+          selected = null;
+          render();
+          message(count ? `Doplněno ${count} hráčů do skupiny A.` : "Všichni hráči už jsou ve skupině A.");
+        } else {
+          groups = {A: people.slice()};
+          selected = null;
+          render();
+          message(`Všech ${people.length} hráčů přiřazeno do skupiny A.`);
+        }
+        return;
+      }
       const criterion = seedCriterion();
       let ranking = null;
       if (criterion !== "random") {
