@@ -17,15 +17,21 @@ from flask import Flask
 settings = json.loads(_offline_config_json)
 if not isinstance(settings, dict): raise ValueError('Neplatne nastaveni')
 groups = settings.get('groups')
-if not isinstance(groups, dict) or len(groups) < 2 or len(groups) > 8: raise ValueError('Pozaduji 2 az 8 skupin')
+if not isinstance(groups, dict) or len(groups) < 1 or len(groups) > 8: raise ValueError('Pozaduji 1 az 8 skupin')
+single_group = len(groups) == 1
 if list(groups) != [chr(65+i) for i in range(len(groups))]: raise ValueError('Skupiny musi jit postupne A, B, C...')
 players = [str(p).strip() for group in groups.values() for p in group]
-if any(not isinstance(g,list) or len(g)<2 or len(g)>8 for g in groups.values()): raise ValueError('Ve skupine musi byt 2 az 8 hracu')
+if any(not isinstance(g,list) or len(g)<(3 if single_group else 2) or len(g)>(16 if single_group else 8) for g in groups.values()): raise ValueError('Neplatna velikost skupiny')
 if not players or len(set(p.casefold() for p in players)) != len(players) or any(not p for p in players): raise ValueError('Prazdna nebo duplicitni jmena')
 adv = settings.get('advance_per_group')
 if type(adv) is not int or adv not in (1,2,3,4): raise ValueError('Neplatny pocet postupujicich')
-if any(len(g) <= adv for g in groups.values()): raise ValueError('Ve skupine musi byt vice hracu nez postupujicich (prvni prototyp)')
-if settings.get('group_elimination_action') not in ('KO','playoff_b', 'minigroup'): raise ValueError('Neplatna utesha')
+single_adv = settings.get('single_group_playoff_count')
+if single_group:
+    if type(single_adv) is not int or single_adv not in (0,2,4,6,7,8): raise ValueError('Neplatny pocet postupujicich z jedne skupiny')
+    if single_adv > len(next(iter(groups.values()))): raise ValueError('Postupujicich je vice nez hracu')
+    if single_adv == 0 and settings.get('group_elimination_action') != 'KO': raise ValueError('Bez playoff musi byt konec v turnaji')
+elif any(len(g) <= adv for g in groups.values()): raise ValueError('Ve skupine musi byt vice hracu nez postupujicich (prvni prototyp)')
+if settings.get('group_elimination_action') not in ('KO','playoff_b','minigroup'): raise ValueError('Neplatna utesha')
 if settings.get('playoff_elimination_action') not in ('KO','consolation'): raise ValueError('Neplatne playoff')
 if settings.get('group_match_format') not in (2,3,4,5) or settings.get('playoff_match_format') not in (2,3,4,5): raise ValueError('Neplatny format zapasu')
 if not isinstance(settings.get('name'),str) or not settings['name'].strip(): raise ValueError('Chybi nazev')
@@ -62,12 +68,13 @@ class OfflineWizard:
         self.group_match_format=data['group_match_format']
         self.playoff_match_format=data['playoff_match_format']
         self.advance_per_group=data['advance_per_group']
+        self.single_group_playoff_count=data.get('single_group_playoff_count', 0)
         self.group_elimination_action=data['group_elimination_action']
         self.playoff_elimination_action=data['playoff_elimination_action']
         self.groups=data['groups']
-        self.is_single_group=False
+        self.is_single_group=len(self.groups)==1
         self.total_tournament_players=sum(map(len,self.groups.values()))
-        self.total_players_advance_to_playoff=sum(min(len(g),self.advance_per_group) for g in self.groups.values())
+        self.total_players_advance_to_playoff=(self.single_group_playoff_count if self.is_single_group else sum(min(len(g),self.advance_per_group) for g in self.groups.values()))
 
 path='/tmp/new_offline.sqlite'
 import os

@@ -19,7 +19,11 @@
       }
       await ensureEngineFiles(py);
       // Zdroje načteme dopředu, aby při kliknutí nezdržovalo jejich vyhledávání.
-      const code = await cachedPythonSource('real_tournament/offline_create.py');
+      // Release-pinned by the service worker CORE cache. Avoid a stale engine-source
+      // cache from an earlier PWA version when the generator changes.
+      const response = await fetch(new URL('./offline_create.py', location.href));
+      if (!response.ok) throw new Error(`offline_create.py: HTTP ${response.status}`);
+      const code = await response.text();
       // Stejný importní kontext jako v offline_create.py, ale bez vytváření turnaje.
       await py.runPythonAsync(`
 import sys, types

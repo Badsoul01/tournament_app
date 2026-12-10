@@ -1,4 +1,4 @@
-// v39 - automatic PWA release
+// v40 - automatic PWA release
 "use strict";
 importScripts("./release.js");
 // Bump SHELL for EVERY deployment of offline assets. Updating sw.js makes

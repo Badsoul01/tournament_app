@@ -15,6 +15,7 @@
   const {key} = logic;
   const names = () => logic.names(source.value);
   const letters = () => logic.letters($("newTournamentGroups").value);
+  const capacity = () => letters().length === 1 ? 16 : 8;
   let groups = {}, selected = null;
   const SEEDING = window.OfflinePlayerCatalogData;
   let seedingSnapshot = null;
@@ -78,8 +79,8 @@
   function move(target) {
     if (!selected) { message("Nejprve označ hráče."); return; }
     const val=selected;
-    if (target && groups[target].length>=8 && !groups[target].some(n=>key(n)===key(val))) {
-      message(`Skupina ${target} už má 8 hráčů.`);render();return;
+    if (target && groups[target].length>=capacity() && !groups[target].some(n=>key(n)===key(val))) {
+      message(`Skupina ${target} už má ${capacity()} hráčů.`);render();return;
     }
     for (const l of Object.keys(groups)) groups[l]=groups[l].filter(n=>key(n)!==key(val));
     if (target) groups[target].push(val);
@@ -87,8 +88,19 @@
     render();
     message(`${val} → ${target ? "skupina " + target : "nezařazení hráči"}.`);
   }
+  function updateSingleGroupSettings() {
+    const single=letters().length===1;
+    const selected=single ? Number($("newSingleGroupPlayoffCount").value) : Number($("newTournamentAdvance").value);
+    $("singleGroupAdvanceRow").hidden=!single;
+    $("multiGroupAdvanceRow").hidden=single;
+    const noPlayoff=single && selected===0;
+    $("newGroupEliminationRow").hidden=noPlayoff;
+    $("offlinePlayoffRules").hidden=noPlayoff;
+    if(noPlayoff) $("newGroupElimination").value="KO";
+  }
   function render() {
     reconcile();
+    updateSingleGroupSettings();
     const pool=$("draftUnassigned");pool.replaceChildren();
     const free=unassigned();
     for (const name of free)pool.append(playerButton(name));
@@ -105,7 +117,7 @@
     for (const l of letters()) {
       const card=document.createElement("section");card.className="offline-draft-group";
       const title=document.createElement("button");title.type="button";title.className="offline-draft-group-target";
-      title.textContent=`Skupina ${l} (${groups[l].length} / 8)`;
+      title.textContent=`Skupina ${l} (${groups[l].length} / ${capacity()})`;
       title.title=`Přesunout označeného hráče do skupiny ${l}`;
       title.addEventListener("click",()=>move(l));
       const members=document.createElement("div");members.className="offline-draft-player-list";
@@ -214,7 +226,8 @@
   }
   function getGroupsForCreation(){
     reconcile();
-    return logic.forCreation(current(), letters(), groups, Number($("newTournamentAdvance").value));
+    const advance=letters().length===1 ? Number($("newSingleGroupPlayoffCount").value) : Number($("newTournamentAdvance").value);
+    return logic.forCreation(current(), letters(), groups, advance);
   }
   const toolbar=$("draftRemovePlayer");
   const back=document.createElement("button");back.type="button";back.id="draftReturnPlayer";back.textContent="↩ Nezařazení";back.disabled=true;
@@ -234,6 +247,7 @@
   source.addEventListener("input",render);
   $("newTournamentGroups").addEventListener("change",render);
   $("newTournamentAdvance").addEventListener("change",render);
+  $("newSingleGroupPlayoffCount").addEventListener("change",render);
   // The create handler reads this only when the user explicitly clicks Create.
   window.offlineGroupDraft={getGroupsForCreation};
   render();
