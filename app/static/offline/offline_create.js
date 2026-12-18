@@ -39,7 +39,9 @@
   document.addEventListener('focusin', event => {
     if (createFieldIds.has(event.target?.id)) startPrewarm();
   });
+  // Even programmatic clicks cannot start a second tournament from edit preview.
   create.addEventListener('click', async () => {
+    if (window.offlineTournamentEditPreview) return;
     create.disabled = true;
     const startedAt = performance.now();
     let checkpoint = startedAt;

@@ -274,7 +274,32 @@
   $("newTournamentAdvance").addEventListener("change",render);
   $("newSingleGroupPlayoffCount").addEventListener("change",render);
   // The create handler reads this only when the user explicitly clicks Create.
-  window.offlineGroupDraft={getGroupsForCreation};
+  // Read-only preparation stage for editing: prefill the existing group editor.
+  // No SQLite, IDB or queue writes. Saving a reconfigured tournament is NOT implemented here.
+  function loadExistingGroups(groupMap) {
+    if (!groupMap || typeof groupMap !== "object" || Array.isArray(groupMap)) {
+      throw new Error("Nastavení skupin není platné.");
+    }
+    const entries = Object.entries(groupMap);
+    if (entries.length < 1 || entries.length > 8 ||
+        entries.some(([letter, members], index) => letter !== String.fromCharCode(65 + index) ||
+          !Array.isArray(members) || members.some(n => typeof n !== "string" || !n.trim()))) {
+      throw new Error("Skupiny turnaje nelze bezpečně načíst do formuláře.");
+    }
+    const all = entries.flatMap(([, members]) => members);
+    if (new Set(all.map(key)).size !== all.length ||
+        entries.some(([,members]) => members.length > (entries.length === 1 ? 16 : 8))) {
+      throw new Error("Ve skupinách jsou duplicity nebo je překročena kapacita.");
+    }
+    $("newTournamentGroups").value = String(entries.length);
+    source.value = all.join("\n");
+    groups = Object.fromEntries(entries.map(([letter, members]) => [letter, [...members]]));
+    selected = null;
+    source.dispatchEvent(new Event("input", {bubbles:true}));
+    render();
+    message("Načteno původní rozdělení hráčů (zatím pouze náhled, bez ukládání).");
+  }
+  window.offlineGroupDraft={getGroupsForCreation,loadExistingGroups};
   render();
   void initializeSeeding(); // cache-first; background network never blocks startup
 })();

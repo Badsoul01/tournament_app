@@ -2,7 +2,7 @@
 /* Offline navigation: presentation only. Never writes SQLite, IDB, or sync queue. */
 (() => {
   const base = "/offline/";
-  const pages = [["", "Nový turnaj"], ["groups", "Základní skupiny"],
+  const pages = [["", "Nový turnaj"], ["settings", "⚙ Nastavení"], ["groups", "Základní skupiny"],
     ["playoff", "Playoff"], ["consolation", "Útěcha"], ["results", "Výsledky"]];
   const known = new Set(pages.map(([slug]) => slug));
   const $ = id => document.getElementById(id);
@@ -18,6 +18,7 @@
     .offline-nav-note { color:#9bacc4; text-align:center; font-size:.88rem; margin:.2rem 0 .8rem; }
     .offline-start-intro { display:none !important; }
     .offline-home-status { text-align:center; }
+    .offline-nav a[data-offline-page="settings"] { margin-left:.3rem; }
   `;
   document.head.append(style);
   const nav = document.createElement("nav");
@@ -53,6 +54,65 @@
   let autoOpenedOnce = false;
   let finishOwnHidden = finish ? finish.hidden : true;
   let syncFinishVisibility = false;
+  let editorIdentity = null;
+  const previewNotice = $("offlineEditPreviewWarning");
+  const setupHeading = $("offlineSetupHeading");
+  const createButton = $("createOfflineTournament");
+  const createLabel = createButton?.textContent;
+  const createStatus = $("createOfflineStatus");
+
+  function hasRealResult(data) {
+    // BYE can have is_finished=true without a match result. Only a genuinely
+    // recorded result locks the structure; guard both match result rows and
+    // completed matches with two real players (e.g. zero-set/forfeit results).
+    return Boolean(data?.match_results?.length || data?.matches?.some(m =>
+      m.is_finished && m.player_a_id != null && m.player_b_id != null));
+  }
+  function resetEditor() {
+    editorIdentity = null;
+    window.offlineTournamentEditPreview = false;
+    if (previewNotice) previewNotice.hidden = true;
+    if (setupHeading) setupHeading.textContent = "Nový offline turnaj";
+    if (createButton) { createButton.disabled = false; createButton.textContent = createLabel; }
+  }
+  function showEditor(data) {
+    const tournament = data?.tournaments?.[0];
+    if (!tournament || !Array.isArray(data.groups) || !Array.isArray(data.players)) return false;
+    if (!window.offlineGroupDraft?.loadExistingGroups) {
+      console.warn("Není dostupné načtení existujících skupin.");
+      return false;
+    }
+    const groups = data.groups.filter(g => !g.is_consolation)
+      .sort((a,b) => a.name.localeCompare(b.name, "cs"));
+    const groupMap = Object.fromEntries(groups.map(g => [
+      g.name.replace(/^Skupina /, "").trim(),
+      data.players.filter(p => p.group_id === g.id).map(p => p.name)
+    ]));
+    const single = groups.length === 1;
+    const selectValue = (id, value) => {
+      const el = $(id);
+      if (el && [...el.options].some(o => o.value === String(value))) el.value = String(value);
+    };
+    $("newTournamentName").value = tournament.name || "";
+    $("newTournamentDate").value = String(tournament.date || "").slice(0, 10);
+    $("newTournamentLocation").value = tournament.location || "";
+    selectValue("newGroupFormat", tournament.group_match_format);
+    selectValue("newPlayoffFormat", tournament.playoff_match_format);
+    selectValue("newGroupElimination", tournament.group_elimination_action);
+    selectValue("newPlayoffElimination", tournament.playoff_elimination_action);
+    selectValue("newTournamentAdvance", single ? 2 : tournament.advance_per_group);
+    selectValue("newSingleGroupPlayoffCount", single ? (tournament.advance_per_group ?? 0) : 0);
+    window.offlineGroupDraft.loadExistingGroups(groupMap);
+    window.offlineTournamentEditPreview = true;
+    if (setupHeading) setupHeading.textContent = "Nastavení existujícího turnaje";
+    if (previewNotice) previewNotice.hidden = false;
+    if (createButton) {
+      createButton.disabled = true;
+      createButton.textContent = "Ukládání změn připravujeme";
+    }
+    if (createStatus) createStatus.textContent = "Náhled: nic se neukládá. Vrať se na skupiny, pokud chceš pokračovat v turnaji.";
+    return true;
+  }
 
   function page() {
     const slug = location.pathname.startsWith(base)
@@ -118,8 +178,20 @@
         return;
     }
 
-    if (workspace) workspace.hidden = hasTournament && current !== "";
-    if (creator) creator.hidden = hasTournament ? current !== "" : false;
+    if (hasTournament && current === "settings" &&
+        (latestData?.source?.source_kind !== "local" || hasRealResult(latestData))) {
+      route(nextPhase(latestData), true);
+      return;
+    }
+    if (workspace) workspace.hidden = hasTournament && current !== "" && current !== "settings";
+    if (creator) creator.hidden = hasTournament ? current !== "settings" : false;
+    const settingsLink = nav.querySelector('[data-offline-page="settings"]');
+    if (settingsLink) {
+      const available = latestData?.source?.source_kind === "local" && !hasRealResult(latestData);
+      settingsLink.setAttribute("aria-disabled", String(!available));
+      settingsLink.title = available ? "Zobrazit aktuální nastavení (náhled)" :
+        "Úprava pravidel není dostupná po prvním výsledku nebo u serverové kopie";
+    }
     if (staging) staging.hidden = !hasTournament || current !== "results";
     if (matchForm) matchForm.hidden = !hasTournament || !["groups", "playoff", "consolation"].includes(current);
     if (finish) {
@@ -137,11 +209,38 @@
     }
     notice.textContent = "Výsledky se ukládají do tohoto zařízení. Na server se samy neodesílají.";
   }
+  function openSettings() {
+    if (!hasTournament || !latestData) return;
+    if (hasRealResult(latestData)) {
+      alert("Pravidla a rozlosování jsou uzamčené po prvním odehraném zápase. Opravy výsledků zůstávají dostupné.");
+      return;
+    }
+    // Only local-origin tournaments may be edited later. For server-loaded
+    // copies, never offer an editor that cannot safely save back to the source.
+    if (latestData.source?.source_kind !== "local") {
+      alert("Úpravy struktury zatím připravujeme pouze pro lokálně vytvořené turnaje.");
+      return;
+    }
+    try {
+      // Reuse the same stable identity as onData(). Tournament name is editable
+      // and must never be used to identify the loaded draft.
+      if (!activeUuid) return;
+      if (editorIdentity !== activeUuid) {
+        if (!showEditor(latestData)) return;
+        editorIdentity = activeUuid;
+      }
+      route("settings");
+    } catch (error) {
+      console.error("Nastavení turnaje nelze načíst:", error);
+      alert(`Nastavení nelze načíst: ${error.message}`);
+    }
+  }
   nav.addEventListener("click", event => {
     const a = event.target.closest("a[data-offline-page]");
     if (!a || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();
     if (!hasTournament) return;
+    if (a.dataset.offlinePage === "settings") { openSettings(); return; }
     route(a.dataset.offlinePage);
   });
   addEventListener("popstate", update);
@@ -167,9 +266,14 @@
       hasTournament = true;
       const newIdentity = `${copy.sourceKind}:${copy.sourceId}:${copy.localUuid || ""}`;
       if (!autoOpenedOnce || activeUuid !== newIdentity) {
+        resetEditor();
         activeUuid = newIdentity;
         autoOpenedOnce = true;
         if (page() === "") route(nextPhase(data), true);
+      }
+      if (page() === "settings" && editorIdentity === null &&
+          data.source.source_kind === "local" && !hasRealResult(data)) {
+        if (showEditor(data)) editorIdentity = newIdentity;
       }
       update();
     } catch (error) { console.warn("Navigace nemůže přečíst uložený turnaj:", error); }
@@ -178,6 +282,12 @@
   addEventListener("offline:tournament-created", onData);
   addEventListener("offline:tournament-removed", () => {
     latestData = null;
+    resetEditor();
+    if ($("newTournamentPlayers")) $("newTournamentPlayers").value = "";
+    if ($("newTournamentGroups")) {
+      $("newTournamentGroups").value = "0";
+      $("newTournamentGroups").dispatchEvent(new Event("change", {bubbles:true}));
+    }
     hasTournament = false;
     activeUuid = null;
     autoOpenedOnce = false;
