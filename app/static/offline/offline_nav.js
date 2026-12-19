@@ -390,7 +390,7 @@
   const lockHeading = document.createElement('h2');
   lockHeading.textContent = 'Stav skupin – etapa 4';
   const lockDescription = document.createElement('p');
-  lockDescription.textContent = 'Kontrolní náhled: skupiny se zatím nemění a ukládání rozehraného turnaje zůstává uzamčeno. Skupinu s odehraným zápasem nelze přelosovat; automatické BYE samo o sobě skupinu neuzamyká.';
+  lockDescription.textContent = 'Stav skupin: uzamčené skupiny nelze upravovat. Neodehrané skupiny lze upravovat přes volbu „Upravit neodehrané skupiny“. Automatické BYE samo o sobě skupinu neuzamyká.';
   // Group match format is tournament-wide, not a per-group field.
   const formatLockNote = document.createElement('p');
   formatLockNote.setAttribute('role', 'status');
@@ -425,7 +425,7 @@
       return {name:g.name, count:realResults, locked:realResults > 0 || advanced,
         cause:realResults > 0 ? `${realResults} odehraných zápasů` :
           advanced ? 'skupina dokončena / návaznost na playoff' :
-          'zatím bez výsledků – kandidát pro budoucí editaci'};
+          'bez výsledků – lze upravit'};
     });
   }
   lockMenuButton.addEventListener('click', () => {
@@ -622,16 +622,16 @@ finally:
   groupEditButton.title = 'Přesunout stávající hráče mezi neodehranými skupinami';
   settingsMenu.insertBefore(groupEditButton, lockMenuButton);
   const geDialog = document.createElement('dialog');
-  geDialog.style.cssText = 'background:#17263a;color:#e4ecf7;border:1px solid #536e8e;border-radius:.65rem;max-width:min(94vw,42rem);max-height:85vh;overflow:auto;padding:1.2rem';
+  geDialog.style.cssText = 'background:#17263a;color:#e4ecf7;border:1px solid #536e8e;border-radius:.65rem;max-width:min(94vw,56rem);max-height:85vh;overflow:auto;padding:1.2rem';
   geDialog.setAttribute('aria-label', 'Upravit neodehrané skupiny');
   const geTitle = document.createElement('h2');
   geTitle.textContent = 'Upravit neodehrané skupiny';
   const geInfo = document.createElement('p');
-  geInfo.textContent = 'Přesouvej stávající hráče mezi odemčenými skupinami. Počet hráčů v každé skupině musí zůstat stejný. Jména hráčů, skupiny s výsledky, pravidla a počet zápasů se nemění. Každý řádek = jeden hráč.';
+  geInfo.textContent = 'Zobrazeny jsou jen odemčené skupiny. Klikni na hráče a potom na jiného hráče – jejich skupiny se prohodí. Počet hráčů v každé skupině se nemění. Odehrané skupiny, pravidla ani výsledky se neupravují.';
   const geForm = document.createElement('form');
   geForm.noValidate = true;
   const geAreas = document.createElement('div');
-  geAreas.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.9rem';
+  geAreas.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:1rem';
   const geStatus = document.createElement('p');
   geStatus.setAttribute('role','status');
   const geSubmit = document.createElement('button');
@@ -658,25 +658,88 @@ finally:
       return {id:g.id,name:g.name,players,matches,locked:played||dependent};
     });
   }
+  // PWA_STAGE4C2_CLICKABLE_SWAPS_V1
+  // UI-only: two clicks swap EXISTING players, keeping group sizes unchanged.
+  // Locked groups are omitted from view, but still included untouched in goal.
+  let geAssignments = new Map(), geSelected = null;
+  const gePlayerKey = value => String(value);
+  function geRenderGroups() {
+    geAreas.replaceChildren();
+    const editable = geGroupState.filter(g => !g.locked);
+    for (const group of editable) {
+      const wrap = document.createElement('section');
+      wrap.style.cssText = 'min-width:0;padding:.65rem;background:rgba(255,255,255,.035);border:1px solid #425875;border-radius:.55rem';
+      const title = document.createElement('h3');
+      title.style.cssText = 'font-size:1rem;margin:0 0 .65rem';
+      title.textContent = `🔓 ${group.name} (${geAssignments.get(group.id).length})`;
+      const members = document.createElement('div');
+      members.style.cssText = 'display:flex;flex-direction:column;gap:.45rem';
+      for (const player of geAssignments.get(group.id)) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = player.name;
+        button.style.cssText = 'display:block;width:100%;text-align:left;padding:.7rem .75rem;min-height:2.6rem;cursor:pointer;background:#0e1b2c;color:#e4ecf7;border:1px solid #536e8e;border-radius:.45rem;font:inherit;overflow-wrap:anywhere';
+        const selected = geSelected && geSelected.pid === gePlayerKey(player.id);
+        button.setAttribute('aria-pressed', String(Boolean(selected)));
+        if (selected) {
+          button.style.background = '#314662';
+          button.style.borderColor = '#b7d4ff';
+          button.style.boxShadow = '0 0 0 2px #b7d4ff55';
+        }
+        button.addEventListener('click', () => {
+          if (geWorking) return;
+          const pid = gePlayerKey(player.id);
+          if (!geSelected) {
+            geSelected = {gid:group.id, pid};
+            geStatus.textContent = `Vybrán ${player.name}. Klikni na hráče v jiné skupině pro výměnu, nebo znovu na tohoto hráče pro zrušení výběru.`;
+          } else if (geSelected.pid === pid) {
+            geSelected = null;
+            geStatus.textContent = 'Výběr zrušen.';
+          } else {
+            const sourceId = geSelected.gid;
+            const sourcePlayers = geAssignments.get(sourceId);
+            const destPlayers = geAssignments.get(group.id);
+            const firstIndex = sourcePlayers.findIndex(p => gePlayerKey(p.id) === geSelected.pid);
+            const secondIndex = destPlayers.findIndex(p => gePlayerKey(p.id) === pid);
+            if (firstIndex < 0 || secondIndex < 0) {
+              geSelected = null;
+              geStatus.textContent = 'Výběr zastaral, zkus to znovu.';
+            } else if (sourceId === group.id) {
+              geSelected = null;
+              geStatus.textContent = 'Hráči ve stejné skupině – složení se nemění.';
+            } else {
+              const first = sourcePlayers[firstIndex];
+              const second = destPlayers[secondIndex];
+              sourcePlayers[firstIndex] = second;
+              destPlayers[secondIndex] = first;
+              geSelected = null;
+              geStatus.textContent = `Vyměněni ${first.name} a ${second.name}. Změna se uloží až tlačítkem Uložit přesuny hráčů.`;
+            }
+          }
+          geRenderGroups();
+        });
+        members.append(button);
+      }
+      wrap.append(title, members);
+      geAreas.append(wrap);
+    }
+    if (!editable.length) {
+      const warning = document.createElement('p');
+      warning.textContent = 'Žádná skupina není dostupná pro úpravy.';
+      geAreas.append(warning);
+    }
+  }
   groupEditButton.addEventListener('click',()=>{
     closeSettingsMenu();
     if (geWorking || !hasTournament || latestData?.source?.source_kind!=='local') return;
     geGroupState=geLocks(latestData);
-    geAreas.replaceChildren();geStatus.textContent='';
-    for (const group of geGroupState) {
-      const wrap=document.createElement('label');
-      wrap.style.cssText='display:block';
-      const title=document.createElement('strong');
-      title.textContent=`${group.locked?'🔒':'🔓'} ${group.name} (${group.players.length})`;
-      const area=document.createElement('textarea');
-      area.rows=Math.max(4,group.players.length+1);
-      area.style.cssText='width:100%;box-sizing:border-box;margin-top:.4rem;padding:.45rem;background:#0e1b2c;color:#e4ecf7;border:1px solid #536e8e;border-radius:.3rem';
-      area.value=group.players.map(p=>p.name).join('\n');
-      area.readOnly=group.locked;
-      area.dataset.groupId=String(group.id);
-      wrap.append(title,area);geAreas.append(wrap);
-    }
-    geSubmit.disabled=!geGroupState.some(g=>!g.locked);
+    geAssignments = new Map(geGroupState.filter(g=>!g.locked)
+      .map(g=>[g.id, g.players.map(p=>({id:p.id,name:p.name}))]));
+    geSelected = null;
+    geStatus.textContent='';
+    geRenderGroups();
+    geSubmit.disabled=geAssignments.size<2;
+    if (geAssignments.size===1) geStatus.textContent='Pro výměnu hráčů potřebujeme dvě odemčené skupiny.';
     if (!geDialog.open) geDialog.showModal();
   });
 
@@ -786,8 +849,10 @@ finally:
     e.preventDefault();
     if (geWorking) return;
     const goal={};
-    for(const area of geAreas.querySelectorAll('textarea[data-group-id]')) {
-      goal[area.dataset.groupId]=area.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+    for (const group of geGroupState) {
+      goal[String(group.id)] = group.locked
+        ? group.players.map(p => p.name)
+        : (geAssignments.get(group.id) || []).map(p => p.name);
     }
     if(!window.confirm('Uložit přesuny hráčů mezi neodehranými skupinami? ID a počet zápasů zůstanou zachované.'))return;
     geWorking=true;geSubmit.disabled=true;geClose.disabled=true;
