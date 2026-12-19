@@ -613,6 +613,218 @@ finally:
     } finally {editingMetadata=false;metaSave.disabled=false;metaCancel.disabled=false;}
   });
 
+  // PWA_STAGE4C1_GROUP_PERMUTATION_V1
+  // Rearrange EXISTING player IDs only, between untouched-size unplayed groups.
+  // Match rows keep their IDs. Adding/deleting players is intentionally unsupported.
+  const groupEditButton = document.createElement('button');
+  groupEditButton.type = 'button';
+  groupEditButton.textContent = '👥 Upravit neodehrané skupiny';
+  groupEditButton.title = 'Přesunout stávající hráče mezi neodehranými skupinami';
+  settingsMenu.insertBefore(groupEditButton, lockMenuButton);
+  const geDialog = document.createElement('dialog');
+  geDialog.style.cssText = 'background:#17263a;color:#e4ecf7;border:1px solid #536e8e;border-radius:.65rem;max-width:min(94vw,42rem);max-height:85vh;overflow:auto;padding:1.2rem';
+  geDialog.setAttribute('aria-label', 'Upravit neodehrané skupiny');
+  const geTitle = document.createElement('h2');
+  geTitle.textContent = 'Upravit neodehrané skupiny';
+  const geInfo = document.createElement('p');
+  geInfo.textContent = 'Přesouvej stávající hráče mezi odemčenými skupinami. Počet hráčů v každé skupině musí zůstat stejný. Jména hráčů, skupiny s výsledky, pravidla a počet zápasů se nemění. Každý řádek = jeden hráč.';
+  const geForm = document.createElement('form');
+  geForm.noValidate = true;
+  const geAreas = document.createElement('div');
+  geAreas.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.9rem';
+  const geStatus = document.createElement('p');
+  geStatus.setAttribute('role','status');
+  const geSubmit = document.createElement('button');
+  geSubmit.type = 'submit'; geSubmit.textContent = 'Uložit přesuny hráčů';
+  const geClose = document.createElement('button');
+  geClose.type = 'button'; geClose.textContent = 'Zavřít';
+  geClose.style.marginLeft = '.6rem';
+  geClose.addEventListener('click', () => {if (!geSubmit.disabled) geDialog.close();});
+  geForm.append(geAreas, geStatus, geSubmit, geClose);
+  geDialog.append(geTitle, geInfo, geForm);
+  document.body.append(geDialog);
+  let geWorking = false, geGroupState = [];
+  const geKey = name => name.trim().toLocaleLowerCase('cs');
+  function geLocks(data) {
+    const resultIds = new Set((data.match_results || []).map(r=>r.match_id));
+    const playoffPlayers = new Set((data.matches || []).filter(m=>m.bracket_id!=null)
+      .flatMap(m=>[m.player_a_id,m.player_b_id]).filter(id=>id!=null));
+    return (data.groups||[]).filter(g=>!g.is_consolation).map(g=>{
+      const players=(data.players||[]).filter(p=>p.group_id===g.id).sort((a,b)=>a.id-b.id);
+      const matches=(data.matches||[]).filter(m=>m.group_id===g.id);
+      const played=matches.some(m=>resultIds.has(m.id) ||
+        (m.is_finished && m.player_a_id!=null && m.player_b_id!=null));
+      const dependent=g.is_finished || players.some(p=>p.group_seed || playoffPlayers.has(p.id));
+      return {id:g.id,name:g.name,players,matches,locked:played||dependent};
+    });
+  }
+  groupEditButton.addEventListener('click',()=>{
+    closeSettingsMenu();
+    if (geWorking || !hasTournament || latestData?.source?.source_kind!=='local') return;
+    geGroupState=geLocks(latestData);
+    geAreas.replaceChildren();geStatus.textContent='';
+    for (const group of geGroupState) {
+      const wrap=document.createElement('label');
+      wrap.style.cssText='display:block';
+      const title=document.createElement('strong');
+      title.textContent=`${group.locked?'🔒':'🔓'} ${group.name} (${group.players.length})`;
+      const area=document.createElement('textarea');
+      area.rows=Math.max(4,group.players.length+1);
+      area.style.cssText='width:100%;box-sizing:border-box;margin-top:.4rem;padding:.45rem;background:#0e1b2c;color:#e4ecf7;border:1px solid #536e8e;border-radius:.3rem';
+      area.value=group.players.map(p=>p.name).join('\n');
+      area.readOnly=group.locked;
+      area.dataset.groupId=String(group.id);
+      wrap.append(title,area);geAreas.append(wrap);
+    }
+    geSubmit.disabled=!geGroupState.some(g=>!g.locked);
+    if (!geDialog.open) geDialog.showModal();
+  });
+
+  const gePatchPython = String.raw`
+import sqlite3, json
+p='/tmp/st_stage4c1.sqlite'
+con=sqlite3.connect(p)
+con.row_factory=sqlite3.Row
+try:
+    con.execute('PRAGMA foreign_keys=ON')
+    if con.execute('PRAGMA integrity_check').fetchone()[0]!='ok': raise ValueError('SQLite neprošla integrity_check')
+    ident=con.execute('SELECT local_uuid,server_tournament_id FROM offline_local_identity').fetchall()
+    source=con.execute('SELECT source_kind,source_tournament_id FROM offline_source').fetchall()
+    if len(ident)!=1 or len(source)!=1 or ident[0]['local_uuid']!=_ge_uuid or ident[0]['server_tournament_id'] is not None or source[0]['source_kind']!='local' or source[0]['source_tournament_id']!=_ge_tid:
+        raise ValueError('Neplatná identita lokálního turnaje')
+    goal=json.loads(_ge_goal)
+    groups=[dict(r) for r in con.execute('SELECT * FROM groups WHERE tournament_id=? AND is_consolation=0 ORDER BY id',(_ge_tid,))]
+    if not groups or set(map(str,goal))!={str(g['id']) for g in groups}:
+        raise ValueError('Nesouhlasí seznam skupin')
+    players=[dict(r) for r in con.execute('SELECT * FROM players WHERE tournament_id=?',(_ge_tid,))]
+    matches=[dict(r) for r in con.execute('SELECT * FROM matches WHERE tournament_id=?',(_ge_tid,))]
+    results={r[0] for r in con.execute('SELECT match_id FROM match_results')}
+    group_members={g['id']:sorted([p for p in players if p['group_id']==g['id']],key=lambda p:p['id']) for g in groups}
+    all_names={p['name'].strip().casefold():p for p in players}
+    if len(all_names)!=len(players): raise ValueError('Duplicitní jména v turnaji')
+    desired={}
+    for g in groups:
+        gid=g['id']; names=goal[str(gid)]
+        if not isinstance(names,list) or len(names)!=len(group_members[gid]) or not all(isinstance(n,str) for n in names):
+            raise ValueError('Nelze změnit počet hráčů ve skupině '+g['name'])
+        keys=[n.strip().casefold() for n in names]
+        if len(set(keys))!=len(keys) or any(k not in all_names for k in keys):
+            raise ValueError('Povolené jsou pouze existující jedinečná jména hráčů')
+        desired[gid]=[all_names[k]['id'] for k in keys]
+    flat=[pid for ids in desired.values() for pid in ids]
+    if len(flat)!=len(set(flat)) or set(flat)!={p['id'] for p in players}:
+        raise ValueError('Hráč chybí nebo je ve skupinách vícekrát')
+    playoff_ids={v for m in matches if m['bracket_id'] is not None for v in (m['player_a_id'],m['player_b_id'],m['winner_id']) if v is not None}
+    affected=[]
+    for g in groups:
+        gid=g['id']; original=[p['id'] for p in group_members[gid]]
+        gm=[m for m in matches if m['group_id']==gid]
+        has_result=any(m['id'] in results or (m['is_finished'] and m['player_a_id'] is not None and m['player_b_id'] is not None) for m in gm)
+        depends=bool(g['is_finished']) or any(p['group_seed'] or p['id'] in playoff_ids for p in group_members[gid])
+        if has_result or depends:
+            if set(original)!=set(desired[gid]): raise ValueError('Zamčená skupina se nesmí změnit: '+g['name'])
+        elif set(original)!=set(desired[gid]):
+            stats={p['id'] for p in group_members[gid]}
+            for table in ('group_stats','playoff_stats','consolation_stats'):
+                if table not in {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}:
+                    raise ValueError('Chybí statistická tabulka: '+table)
+                columns=[r[1] for r in con.execute('PRAGMA table_info('+table+')') if r[1] not in ('id','player_id')]
+                for r in con.execute('SELECT * FROM '+table+' WHERE player_id IN ('+','.join('?'*len(stats))+')',tuple(stats)):
+                    if any(r[c] not in (None,0) for c in columns):
+                        raise ValueError('Skupina obsahuje vypočtené statistiky: '+g['name'])
+            # Never rewrite matches if the group has any stale result or in-progress state.
+            if any(m['is_in_progress'] or m['id'] in results or m['winner_id'] is not None for m in gm):
+                raise ValueError('Skupina obsahuje navazující nebo probíhající zápas')
+            if any(p['group_seed'] for p in group_members[gid]): raise ValueError('Nasazení již existuje')
+            affected.append(gid)
+    if not affected: raise ValueError('Nedochází k žádnému přesunu hráčů')
+    # Protect ALL current group result rows and IDs, the bracket tree, and match format.
+    old_results=[tuple(r) for r in con.execute('SELECT * FROM match_results ORDER BY id')]
+    old_brackets=[tuple(r) for r in con.execute('SELECT * FROM brackets ORDER BY id')]
+    old_tour=[tuple(r) for r in con.execute('SELECT * FROM tournaments ORDER BY id')]
+    old_match_ids=[m['id'] for m in matches]
+    old_unchanged={m['id']:tuple(m.values()) for m in matches if m['group_id'] not in affected}
+    # Map each previous slot to a player in the new list. The original opponent
+    # pairs retain their match IDs, formats, and group IDs.
+    for gid in affected:
+        old=[p['id'] for p in group_members[gid]]
+        mapping=dict(zip(old,desired[gid]))
+        for m in (m for m in matches if m['group_id']==gid):
+            if m['player_a_id'] not in mapping or m['player_b_id'] not in mapping:
+                raise ValueError('Nesouhlasí hráči rozepsaného zápasu')
+        # Foreign keys are immediate; only group assignments and match player FK change.
+    con.execute('BEGIN IMMEDIATE')
+    for gid in affected:
+        mapping=dict(zip([p['id'] for p in group_members[gid]],desired[gid]))
+        for m in (m for m in matches if m['group_id']==gid):
+            con.execute('UPDATE matches SET player_a_id=?,player_b_id=? WHERE id=?',
+                        (mapping[m['player_a_id']],mapping[m['player_b_id']],m['id']))
+    for gid,ids in desired.items():
+        for player_id in ids:
+            con.execute('UPDATE players SET group_id=? WHERE id=?',(gid,player_id))
+    if con.execute('PRAGMA foreign_key_check').fetchall(): raise ValueError('SQLite má neplatné reference')
+    if [tuple(r) for r in con.execute('SELECT * FROM match_results ORDER BY id')]!=old_results: raise ValueError('Výsledky se změnily')
+    if [tuple(r) for r in con.execute('SELECT * FROM brackets ORDER BY id')]!=old_brackets: raise ValueError('Pavouky se změnily')
+    if [tuple(r) for r in con.execute('SELECT * FROM tournaments ORDER BY id')]!=old_tour: raise ValueError('Nastavení turnaje se změnilo')
+    after=[dict(r) for r in con.execute('SELECT * FROM matches WHERE tournament_id=?',(_ge_tid,))]
+    if sorted(m['id'] for m in after)!=sorted(old_match_ids): raise ValueError('ID zápasů se změnila')
+    if any(tuple(m.values())!=old_unchanged[m['id']] for m in after if m['id'] in old_unchanged):
+        raise ValueError('Nedotčené zápasy se změnily')
+    for g in groups:
+        actual={r[0] for r in con.execute('SELECT id FROM players WHERE group_id=?',(g['id'],))}
+        if actual!=set(desired[g['id']]): raise ValueError('Rozdělení hráčů se neuložilo')
+    con.commit()
+    if con.execute('PRAGMA integrity_check').fetchone()[0]!='ok': raise ValueError('Nová SQLite neprošla kontrolou')
+except BaseException:
+    con.rollback()
+    raise
+finally:
+    con.close()
+'OK'
+`;
+  geForm.addEventListener('submit',async e=>{
+    e.preventDefault();
+    if (geWorking) return;
+    const goal={};
+    for(const area of geAreas.querySelectorAll('textarea[data-group-id]')) {
+      goal[area.dataset.groupId]=area.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+    }
+    if(!window.confirm('Uložit přesuny hráčů mezi neodehranými skupinami? ID a počet zápasů zůstanou zachované.'))return;
+    geWorking=true;geSubmit.disabled=true;geClose.disabled=true;
+    let committed=false;
+    try {
+      const previous=await getCopy();
+      if(!previous || previous.sourceKind!=='local' || !previous.localUuid || previous.localImportedTournamentId)
+        throw new Error('Úprava je dostupná jen pro původní lokální turnaj');
+      // Reject stale editor in another tab or after a result was entered.
+      if(!latestData || previous.localUuid!==activeUuid?.split(':').slice(-1)[0])
+        throw new Error('Identita otevřeného editoru se změnila. Otevři nastavení znovu.');
+      const v=previous.bytes instanceof ArrayBuffer?new Uint8Array(previous.bytes):
+        ArrayBuffer.isView(previous.bytes)?new Uint8Array(previous.bytes.buffer,previous.bytes.byteOffset,previous.bytes.byteLength):null;
+      if(!v || v.length<1000)throw new Error('Chybí původní SQLite');
+      const pending=await getPendingOperations();
+      const targetMatchIds=new Set(geGroupState.filter(g=>!g.locked).flatMap(g=>g.matches.map(m=>m.id)));
+      if(pending.some(op=>targetMatchIds.has(Number(op.match_id)) || targetMatchIds.has(Number(op.payload?.match_id))))
+        throw new Error('Zápasy upravované skupiny jsou v synchronizační frontě. Přesuny nelze bezpečně provést.');
+      geStatus.textContent='Kontroluji výsledky a připravuji upravenou SQLite…';
+      const py=await getRuntime();
+      py.FS.writeFile('/tmp/st_stage4c1.sqlite',v);
+      const args={_ge_uuid:previous.localUuid,_ge_tid:previous.sourceId,_ge_goal:JSON.stringify(goal)};
+      for(const [k,val] of Object.entries(args))py.globals.set(k,val);
+      try{await py.runPythonAsync(gePatchPython);}finally{for(const k of Object.keys(args))py.globals.delete(k);}
+      const bytes=py.FS.readFile('/tmp/st_stage4c1.sqlite').slice().buffer;
+      const newTime=new Date(Date.now()+1).toISOString();
+      const next={...previous,bytes,byteLength:bytes.byteLength,
+        savedAt:newTime===previous.savedAt?new Date(Date.now()+1000).toISOString():newTime};
+      await replaceLocalTournamentGroupsCopy(previous,next);
+      committed=true;
+      geStatus.textContent='✅ Přesuny uloženy. Obnovuji náhled…';
+      try{await readAndDisplay(bytes);await updateSavedLabel();geStatus.textContent='✅ Přesuny uloženy; zápasy i výsledky zachovány.';}
+      catch(err){console.error('[PWA GROUP EDIT REFRESH]',err);geStatus.textContent='✅ Uloženo, ale zobrazení selhalo. Proveď F5.';}
+    }catch(err){console.error('[PWA GROUP EDIT]',err);geStatus.textContent=committed?'✅ Uloženo, ale zobrazení selhalo. Proveď F5.':'❌ '+(err.message||String(err));}
+    finally{geWorking=false;geSubmit.disabled=false;geClose.disabled=false;}
+  });
+
   addEventListener("offline:tournament-data", onData);
   addEventListener("offline:tournament-created", onData);
   addEventListener("offline:tournament-removed", () => {
