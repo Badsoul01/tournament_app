@@ -181,7 +181,9 @@ finally:
       try {
         await readAndDisplay(nextBytes);
         await updateSavedLabel();
-        log.textContent='✅ Nastavení uloženo. Turnaj má stejné UUID; můžeš pokračovat ve skupinách.';
+        log.textContent='✅ Nastavení uloženo. Otevírám základní skupiny.';
+        // PWA_STAGE4_FINAL_UX_RETURN_V1 – only after a confirmed IDB write AND refresh.
+        window.dispatchEvent(new Event('offline:tournament-settings-saved'));
       } catch (renderError) {
         console.error('[PWA SETTINGS REFRESH]',renderError);
         log.textContent='✅ SQLite je uložena, ale zobrazení se nepodařilo obnovit. Zkus znovu načíst stránku; změny nemaž.';

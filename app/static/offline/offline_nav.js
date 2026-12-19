@@ -970,6 +970,12 @@ finally:
     if (!editOptionsDialog.open) editOptionsDialog.showModal();
   }
 
+  // PWA_STAGE4_FINAL_UX_NAV_V1
+  addEventListener('offline:tournament-settings-saved', () => {
+    resetEditor();
+    if (hasTournament) route('groups');
+  });
+
   addEventListener("offline:tournament-data", onData);
   addEventListener("offline:tournament-created", onData);
   addEventListener("offline:tournament-removed", () => {

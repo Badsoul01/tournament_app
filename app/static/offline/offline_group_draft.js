@@ -67,13 +67,60 @@
     }
     groups=reconciled.groups;
   }
+  // PWA_STAGE4_FINAL_UX_SWAP_V1
+  // Select a player, then click another to exchange their draft positions.
+  // Clicking a group header still performs the existing one-way move.
+  function playerGroup(name) {
+    return Object.keys(groups).find(letter => groups[letter].some(p => key(p) === key(name))) ?? null;
+  }
+  function selectOrSwapPlayer(name) {
+    if (!selected) {
+      selected = name;
+      render();
+      return;
+    }
+    if (key(selected) === key(name)) {
+      selected = null;
+      render();
+      return;
+    }
+    const first = selected;
+    const groupA = playerGroup(first);
+    const groupB = playerGroup(name);
+    if (groupA === groupB) {
+      // Same group (or two unassigned players): switch selection, don't reorder.
+      selected = name;
+      render();
+      return;
+    }
+    // One of the players can also be unassigned. Exchange membership without
+    // increasing group sizes, preserving each group's capacity.
+    if (groupA !== null) {
+      const index = groups[groupA].findIndex(p => key(p) === key(first));
+      if (index < 0) { selected = null; render(); return; }
+      if (groupB === null) groups[groupA].splice(index, 1);
+      else groups[groupA][index] = name;
+    }
+    if (groupB !== null) {
+      const index = groups[groupB].findIndex(p => key(p) === key(name));
+      if (index < 0) { selected = null; render(); return; }
+      if (groupA === null) groups[groupB].splice(index, 1);
+      else groups[groupB][index] = first;
+    }
+    // Place the originally unassigned player into the freed group position.
+    if (groupA === null && groupB !== null) groups[groupB].push(first);
+    if (groupB === null && groupA !== null) groups[groupA].push(name);
+    selected = null;
+    render();
+    message(`Prohozeni hráči: ${first} ↔ ${name}.`);
+  }
   function playerButton(name) {
     const b=document.createElement("button");
     b.type="button";
     b.className="offline-draft-player";
     b.textContent=name;
     b.setAttribute("aria-pressed",String(selected!==null && key(selected)===key(name)));
-    b.addEventListener("click",()=>{selected=(selected && key(selected)===key(name))?null:name;render();});
+    b.addEventListener("click",()=>selectOrSwapPlayer(name));
     return b;
   }
   function move(target) {
@@ -126,7 +173,9 @@
       card.append(title,members);dest.append(card);
     }
     const isAssigned=!!selected && Object.values(groups).some(members=>members.some(n=>key(n)===key(selected)));
-    $("draftSelection").textContent=selected?`Označený hráč: ${selected}. Klepni na skupinu${isAssigned ? ", „Nezařazení“" : ""}, nebo na koš.`:"Klepni na jméno hráče, potom na cílovou skupinu.";
+    $("draftSelection").textContent=selected
+      ? `Označený hráč: ${selected}. Klepni na jiného hráče pro výměnu, na cílovou skupinu pro přesun${isAssigned ? ' nebo na „Nezařazení“' : ''}.`
+      : "Klepni na hráče a potom na jiného hráče pro výměnu, nebo na název skupiny pro přesun.";
     $("draftRemovePlayer").disabled=!selected;
     $("draftRenamePlayer").disabled=!selected;
     $("draftRemovePlayer").hidden=!selected;
