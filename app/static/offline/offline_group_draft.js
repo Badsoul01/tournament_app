@@ -67,13 +67,60 @@
     }
     groups=reconciled.groups;
   }
+  // PWA_STAGE4_FINAL_UX_SWAP_V1
+  // Select a player, then click another to exchange their draft positions.
+  // Clicking a group header still performs the existing one-way move.
+  function playerGroup(name) {
+    return Object.keys(groups).find(letter => groups[letter].some(p => key(p) === key(name))) ?? null;
+  }
+  function selectOrSwapPlayer(name) {
+    if (!selected) {
+      selected = name;
+      render();
+      return;
+    }
+    if (key(selected) === key(name)) {
+      selected = null;
+      render();
+      return;
+    }
+    const first = selected;
+    const groupA = playerGroup(first);
+    const groupB = playerGroup(name);
+    if (groupA === groupB) {
+      // Same group (or two unassigned players): switch selection, don't reorder.
+      selected = name;
+      render();
+      return;
+    }
+    // One of the players can also be unassigned. Exchange membership without
+    // increasing group sizes, preserving each group's capacity.
+    if (groupA !== null) {
+      const index = groups[groupA].findIndex(p => key(p) === key(first));
+      if (index < 0) { selected = null; render(); return; }
+      if (groupB === null) groups[groupA].splice(index, 1);
+      else groups[groupA][index] = name;
+    }
+    if (groupB !== null) {
+      const index = groups[groupB].findIndex(p => key(p) === key(name));
+      if (index < 0) { selected = null; render(); return; }
+      if (groupA === null) groups[groupB].splice(index, 1);
+      else groups[groupB][index] = first;
+    }
+    // Place the originally unassigned player into the freed group position.
+    if (groupA === null && groupB !== null) groups[groupB].push(first);
+    if (groupB === null && groupA !== null) groups[groupA].push(name);
+    selected = null;
+    render();
+    message(`Prohozeni hráči: ${first} ↔ ${name}.`);
+  }
   function playerButton(name) {
     const b=document.createElement("button");
     b.type="button";
     b.className="offline-draft-player";
     b.textContent=name;
     b.setAttribute("aria-pressed",String(selected!==null && key(selected)===key(name)));
-    b.addEventListener("click",()=>{selected=(selected && key(selected)===key(name))?null:name;render();});
+    b.addEventListener("click",()=>selectOrSwapPlayer(name));
     return b;
   }
   function move(target) {
@@ -126,7 +173,9 @@
       card.append(title,members);dest.append(card);
     }
     const isAssigned=!!selected && Object.values(groups).some(members=>members.some(n=>key(n)===key(selected)));
-    $("draftSelection").textContent=selected?`Označený hráč: ${selected}. Klepni na skupinu${isAssigned ? ", „Nezařazení“" : ""}, nebo na koš.`:"Klepni na jméno hráče, potom na cílovou skupinu.";
+    $("draftSelection").textContent=selected
+      ? `Označený hráč: ${selected}. Klepni na jiného hráče pro výměnu, na cílovou skupinu pro přesun${isAssigned ? ' nebo na „Nezařazení“' : ''}.`
+      : "Klepni na hráče a potom na jiného hráče pro výměnu, nebo na název skupiny pro přesun.";
     $("draftRemovePlayer").disabled=!selected;
     $("draftRenamePlayer").disabled=!selected;
     $("draftRemovePlayer").hidden=!selected;
@@ -274,7 +323,32 @@
   $("newTournamentAdvance").addEventListener("change",render);
   $("newSingleGroupPlayoffCount").addEventListener("change",render);
   // The create handler reads this only when the user explicitly clicks Create.
-  window.offlineGroupDraft={getGroupsForCreation};
+  // Read-only preparation stage for editing: prefill the existing group editor.
+  // No SQLite, IDB or queue writes. Saving a reconfigured tournament is NOT implemented here.
+  function loadExistingGroups(groupMap) {
+    if (!groupMap || typeof groupMap !== "object" || Array.isArray(groupMap)) {
+      throw new Error("Nastavení skupin není platné.");
+    }
+    const entries = Object.entries(groupMap);
+    if (entries.length < 1 || entries.length > 8 ||
+        entries.some(([letter, members], index) => letter !== String.fromCharCode(65 + index) ||
+          !Array.isArray(members) || members.some(n => typeof n !== "string" || !n.trim()))) {
+      throw new Error("Skupiny turnaje nelze bezpečně načíst do formuláře.");
+    }
+    const all = entries.flatMap(([, members]) => members);
+    if (new Set(all.map(key)).size !== all.length ||
+        entries.some(([,members]) => members.length > (entries.length === 1 ? 16 : 8))) {
+      throw new Error("Ve skupinách jsou duplicity nebo je překročena kapacita.");
+    }
+    $("newTournamentGroups").value = String(entries.length);
+    source.value = all.join("\n");
+    groups = Object.fromEntries(entries.map(([letter, members]) => [letter, [...members]]));
+    selected = null;
+    source.dispatchEvent(new Event("input", {bubbles:true}));
+    render();
+    message("Načteno původní rozdělení hráčů (zatím pouze náhled, bez ukládání).");
+  }
+  window.offlineGroupDraft={getGroupsForCreation,loadExistingGroups};
   render();
   void initializeSeeding(); // cache-first; background network never blocks startup
 })();

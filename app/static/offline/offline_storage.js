@@ -53,6 +53,7 @@ async function saveCopyAndQueue(nextCopy, previousCopy, operation) {
   const queued = {
     request_id: crypto.randomUUID(),
     tournament_id: nextCopy.sourceId,
+    ...(nextCopy.sourceKind === "local" && nextCopy.localUuid ? {localUuid: nextCopy.localUuid} : {}),
     action: "submit_result",
     match_id: operation.match_id,
     sets: operation.sets.map(([a, b]) => [a, b]),
@@ -246,3 +247,241 @@ const deleteCopy = async () => {
   return transact("readwrite", (store) => store.delete(COPY_KEY));
 };
 
+// PWA_SETTINGS_STAGE2_ATOMIC_REPLACE_V2
+// This low-level API is inert until a validated editor explicitly calls it.
+// Compare the complete expected SQLite bytes INSIDE the IDB write transaction;
+// async crypto.subtle.digest must not be awaited inside an IDB transaction.
+async function replaceLocalTournamentStructureCopy(previousCopy, nextCopy) {
+  const toView = bytes => bytes instanceof ArrayBuffer ? new Uint8Array(bytes) :
+    ArrayBuffer.isView(bytes) ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : null;
+  const sameBytes = (a, b) => {
+    const left = toView(a), right = toView(b);
+    if (!left || !right || left.byteLength !== right.byteLength) return false;
+    for (let i = 0; i < left.length; i++) if (left[i] !== right[i]) return false;
+    return true;
+  };
+  const prev = toView(previousCopy?.bytes);
+  const next = toView(nextCopy?.bytes);
+  const sqliteSignature = new Uint8Array([83, 81, 76, 105, 116, 101, 32, 102, 111, 114, 109, 97, 116, 32, 51, 0]);
+  const sqliteHeaderOk = bytes => bytes && bytes.length >= 100 &&
+    sqliteSignature.every((b, i) => bytes[i] === b);
+  if (!previousCopy || !nextCopy ||
+      previousCopy.sourceKind !== 'local' || nextCopy.sourceKind !== 'local' ||
+      previousCopy.localImportedTournamentId || nextCopy.localImportedTournamentId ||
+      typeof previousCopy.localUuid !== 'string' || !previousCopy.localUuid ||
+      previousCopy.localUuid !== nextCopy.localUuid ||
+      previousCopy.sourceId !== nextCopy.sourceId ||
+      !sqliteHeaderOk(prev) || !sqliteHeaderOk(next) ||
+      next.byteLength < 1000 || next.byteLength > 25 * 1024 * 1024 ||
+      previousCopy.byteLength !== prev.byteLength ||
+      nextCopy.byteLength !== next.byteLength ||
+      typeof nextCopy.savedAt !== 'string' || !nextCopy.savedAt ||
+      nextCopy.savedAt === previousCopy.savedAt) {
+    throw new Error('Neplatná náhrada SQLite nebo nesouhlasí identita turnaje.');
+  }
+  const idb = await openDB();
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = idb.transaction([STORE, OP_STORE], 'readwrite');
+      const copies = tx.objectStore(STORE);
+      const operations = tx.objectStore(OP_STORE);
+      const copyRequest = copies.get(COPY_KEY);
+      const opsRequest = operations.getAll();
+      let current, all, copyReady = false, opsReady = false, handled = false;
+      const abort = () => { try { tx.abort(); } catch (_) {} };
+      const attempt = () => {
+        if (!copyReady || !opsReady || handled) return;
+        handled = true;
+        if (!current || current.sourceKind !== 'local' ||
+            current.localImportedTournamentId ||
+            current.sourceId !== previousCopy.sourceId ||
+            current.localUuid !== previousCopy.localUuid ||
+            current.savedAt !== previousCopy.savedAt ||
+            current.byteLength !== previousCopy.byteLength ||
+            !sameBytes(current.bytes, previousCopy.bytes) ||
+            // Legacy queue entries have only tournament_id, no UUID. These
+            // are ambiguous when sourceId is reused, so fail closed.
+            // Future UUID-tagged operations from other tournaments are safe.
+            !Array.isArray(all) || all.some(op =>
+              op.tournament_id === current.sourceId &&
+              (typeof op.localUuid !== 'string' || !op.localUuid ||
+               op.localUuid === current.localUuid))) {
+          abort(); return;
+        }
+        copies.put(nextCopy, COPY_KEY);
+      };
+      copyRequest.onsuccess = () => { current = copyRequest.result; copyReady = true; attempt(); };
+      opsRequest.onsuccess = () => { all = opsRequest.result; opsReady = true; attempt(); };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error('Chyba IndexedDB při ukládání turnaje.'));
+      tx.onabort = () => reject(new Error('Turnaj, obsah SQLite nebo fronta se změnily, případně obsahuje nejednoznačné staré operace. Nic nebylo přepsáno.'));
+    });
+  } finally { idb.close(); }
+}
+
+
+// PWA_SETTINGS_STAGE3_SAFE_LOCAL_DELETE_V1
+// Explicit user cancellation: remove only the active local tournament and its
+// unsubmitted UUID-tagged operations, in one IDB transaction. Legacy pending
+// operations do not identify their owner; refuse rather than guess.
+async function deleteLocalTournamentWithQueue(expectedCopy) {
+  const view = bytes => bytes instanceof ArrayBuffer ? new Uint8Array(bytes) :
+    ArrayBuffer.isView(bytes) ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : null;
+  const equalBytes = (a, b) => {
+    const x = view(a), y = view(b);
+    if (!x || !y || x.length !== y.length) return false;
+    for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
+    return true;
+  };
+  if (!expectedCopy || expectedCopy.sourceKind !== 'local' ||
+      !expectedCopy.localUuid || !Number.isSafeInteger(Number(expectedCopy.sourceId)) ||
+      !view(expectedCopy.bytes) || expectedCopy.byteLength !== view(expectedCopy.bytes).length) {
+    throw new Error('Lokální turnaj nemá ověřitelnou identitu nebo SQLite.');
+  }
+  const idb = await openDB();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = idb.transaction([STORE, OP_STORE], 'readwrite');
+      const copies = tx.objectStore(STORE);
+      const queue = tx.objectStore(OP_STORE);
+      const copyReq = copies.get(COPY_KEY);
+      const opsReq = queue.getAll();
+      let readyCopy = false, readyOps = false, handled = false;
+      let current, operations, deletedCount = 0;
+      const abort = () => { try { tx.abort(); } catch (_) {} };
+      const checkAndDelete = () => {
+        if (!readyCopy || !readyOps || handled) return;
+        handled = true;
+        if (!current || current.sourceKind !== 'local' ||
+            current.localUuid !== expectedCopy.localUuid ||
+            current.sourceId !== expectedCopy.sourceId ||
+            current.savedAt !== expectedCopy.savedAt ||
+            current.byteLength !== expectedCopy.byteLength ||
+            current.localImportedTournamentId !== expectedCopy.localImportedTournamentId ||
+            !equalBytes(current.bytes, expectedCopy.bytes) || !Array.isArray(operations)) {
+          abort(); return;
+        }
+        // A legacy pending result with no UUID might be from THIS tournament,
+        // or an older tournament that reused sourceId=1. Never silently guess.
+        if (operations.some(op => op.status === 'pending' &&
+              (!op.localUuid || op.localUuid !== current.localUuid))) {
+          abort(); return;
+        }
+        // Any tagged operation from the same UUID must be structurally valid.
+        const owned = operations.filter(op => op.localUuid === current.localUuid);
+        if (owned.some(op => op.tournament_id !== current.sourceId ||
+            !['pending', 'synced'].includes(op.status) ||
+            typeof op.request_id !== 'string')) {
+          abort(); return;
+        }
+        deletedCount = owned.length;
+        copies.delete(COPY_KEY);
+        for (const op of owned) queue.delete(op.request_id);
+      };
+      copyReq.onsuccess = () => {current = copyReq.result; readyCopy = true; checkAndDelete();};
+      opsReq.onsuccess = () => {operations = opsReq.result; readyOps = true; checkAndDelete();};
+      tx.oncomplete = () => resolve(deletedCount);
+      tx.onerror = () => reject(tx.error || new Error('Chyba IndexedDB při mazání.'));
+      tx.onabort = () => reject(new Error('Mazání zastaveno: turnaj se změnil nebo fronta obsahuje nejednoznačné starší výsledky. Nic nebylo odstraněno.'));
+    });
+  } finally { idb.close(); }
+}
+
+
+// PWA_STAGE4B_METADATA_EDITOR_V1
+// Metadata-only mutation: do not touch results, queue, players, groups, or engine.
+// Compare full original SQLite content INSIDE the IDB transaction; the OP_STORE
+// inclusion serializes metadata save with concurrent result queue writes.
+async function replaceLocalTournamentMetadataCopy(expectedCopy, newCopy) {
+  const view = bytes => bytes instanceof ArrayBuffer ? new Uint8Array(bytes) :
+    ArrayBuffer.isView(bytes) ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : null;
+  const equalBytes = (a, b) => {
+    const x = view(a), y = view(b);
+    if (!x || !y || x.byteLength !== y.byteLength) return false;
+    for (let i = 0; i < x.byteLength; i++) if (x[i] !== y[i]) return false;
+    return true;
+  };
+  const a = view(expectedCopy?.bytes), b = view(newCopy?.bytes);
+  const header = new Uint8Array([83,81,76,105,116,101,32,102,111,114,109,97,116,32,51,0]);
+  const isSQLite = arr => arr && arr.length >= 100 && header.every((v,i)=>arr[i]===v);
+  if (!expectedCopy || !newCopy || !isSQLite(a) || !isSQLite(b) ||
+      expectedCopy.sourceKind !== 'local' || newCopy.sourceKind !== 'local' ||
+      !expectedCopy.localUuid || expectedCopy.localUuid !== newCopy.localUuid ||
+      expectedCopy.sourceId !== newCopy.sourceId ||
+      expectedCopy.localImportedTournamentId || newCopy.localImportedTournamentId ||
+      expectedCopy.byteLength !== a.byteLength || newCopy.byteLength !== b.byteLength ||
+      b.byteLength < 1000 || b.byteLength > 25*1024*1024 ||
+      !newCopy.savedAt || newCopy.savedAt === expectedCopy.savedAt) {
+    throw new Error('Změna základních údajů: neplatná SQLite nebo identita turnaje.');
+  }
+  const db = await openDB();
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction([STORE, OP_STORE], 'readwrite');
+      const req = tx.objectStore(STORE).get(COPY_KEY);
+      req.onsuccess = () => {
+        const current = req.result;
+        if (!current || current.sourceKind !== 'local' || current.localImportedTournamentId ||
+            current.localUuid !== expectedCopy.localUuid ||
+            current.sourceId !== expectedCopy.sourceId ||
+            current.savedAt !== expectedCopy.savedAt ||
+            current.byteLength !== expectedCopy.byteLength ||
+            !equalBytes(current.bytes, expectedCopy.bytes)) {
+          tx.abort(); return;
+        }
+        tx.objectStore(STORE).put(newCopy, COPY_KEY);
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error('Chyba IndexedDB při ukládání údajů.'));
+      tx.onabort = () => reject(new Error('Turnaj se mezitím změnil. Údaje nebyly přepsány.'));
+    });
+  } finally {db.close();}
+}
+
+
+// PWA_STAGE4C1_GROUP_PERMUTATION_V1
+async function replaceLocalTournamentGroupsCopy(expectedCopy, newCopy) {
+  const view = bytes => bytes instanceof ArrayBuffer ? new Uint8Array(bytes) :
+    ArrayBuffer.isView(bytes) ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : null;
+  const equalBytes = (a, b) => {
+    const x = view(a), y = view(b);
+    if (!x || !y || x.byteLength !== y.byteLength) return false;
+    for (let i = 0; i < x.byteLength; i++) if (x[i] !== y[i]) return false;
+    return true;
+  };
+  const a = view(expectedCopy?.bytes), b = view(newCopy?.bytes);
+  const header = new Uint8Array([83,81,76,105,116,101,32,102,111,114,109,97,116,32,51,0]);
+  const isSQLite = arr => arr && arr.length >= 100 && header.every((v,i)=>arr[i]===v);
+  if (!expectedCopy || !newCopy || !isSQLite(a) || !isSQLite(b) ||
+      expectedCopy.sourceKind !== 'local' || newCopy.sourceKind !== 'local' ||
+      !expectedCopy.localUuid || expectedCopy.localUuid !== newCopy.localUuid ||
+      expectedCopy.sourceId !== newCopy.sourceId ||
+      expectedCopy.localImportedTournamentId || newCopy.localImportedTournamentId ||
+      expectedCopy.byteLength !== a.byteLength || newCopy.byteLength !== b.byteLength ||
+      b.byteLength < 1000 || b.byteLength > 25*1024*1024 ||
+      !newCopy.savedAt || newCopy.savedAt === expectedCopy.savedAt) {
+    throw new Error('Změna skupin: neplatná SQLite nebo identita turnaje.');
+  }
+  const db = await openDB();
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction([STORE, OP_STORE], 'readwrite');
+      const req = tx.objectStore(STORE).get(COPY_KEY);
+      req.onsuccess = () => {
+        const current = req.result;
+        if (!current || current.sourceKind !== 'local' || current.localImportedTournamentId ||
+            current.localUuid !== expectedCopy.localUuid ||
+            current.sourceId !== expectedCopy.sourceId ||
+            current.savedAt !== expectedCopy.savedAt ||
+            current.byteLength !== expectedCopy.byteLength ||
+            !equalBytes(current.bytes, expectedCopy.bytes)) {
+          tx.abort(); return;
+        }
+        tx.objectStore(STORE).put(newCopy, COPY_KEY);
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error('Chyba IndexedDB při ukládání údajů.'));
+      tx.onabort = () => reject(new Error('Turnaj se mezitím změnil. Údaje nebyly přepsány.'));
+    });
+  } finally {db.close();}
+}
