@@ -390,13 +390,17 @@
   const lockHeading = document.createElement('h2');
   lockHeading.textContent = 'Stav skupin – etapa 4';
   const lockDescription = document.createElement('p');
-  lockDescription.textContent = 'Zatím pouze kontrolní náhled. Skupiny se nemění a ukládání rozehraného turnaje zůstává uzamčeno.';
+  lockDescription.textContent = 'Kontrolní náhled: skupiny se zatím nemění a ukládání rozehraného turnaje zůstává uzamčeno. Skupinu s odehraným zápasem nelze přelosovat; automatické BYE samo o sobě skupinu neuzamyká.';
+  // Group match format is tournament-wide, not a per-group field.
+  const formatLockNote = document.createElement('p');
+  formatLockNote.setAttribute('role', 'status');
+  formatLockNote.style.cssText = 'padding:.55rem .7rem;border-left:3px solid #8197b3;background:rgba(255,255,255,.04)';
   const lockList = document.createElement('div');
   const lockClose = document.createElement('button');
   lockClose.type = 'button';
   lockClose.textContent = 'Zavřít';
   lockClose.addEventListener('click', () => lockDialog.close());
-  lockDialog.append(lockHeading, lockDescription, lockList, lockClose);
+  lockDialog.append(lockHeading, lockDescription, formatLockNote, lockList, lockClose);
   document.body.append(lockDialog);
 
   function inspectGroupLocks(data) {
@@ -427,12 +431,17 @@
   lockMenuButton.addEventListener('click', () => {
     closeSettingsMenu();
     lockList.replaceChildren();
+    formatLockNote.textContent = 'Kontroluji formát skupin…';
     try {
       if (latestData?.source?.source_kind !== 'local') {
         throw new Error('Přehled je určen pouze pro lokálně vytvořené turnaje.');
       }
       const rows = inspectGroupLocks(latestData);
       if (!rows.length) throw new Error('Turnaj neobsahuje základní skupiny.');
+      const anyPlayedGroupMatch = rows.some(row => row.count > 0);
+      formatLockNote.textContent = anyPlayedGroupMatch
+        ? '🔒 Formát zápasů ve skupinách: UZAMČEN. Ve skupinách se už odehrál skutečný zápas; formát je společný pro celý turnaj a nesmí se měnit ani v dosud neodehraných skupinách.'
+        : '🔓 Formát zápasů ve skupinách: zatím bez výsledků. Změnu povolí až budoucí editor při splnění všech bezpečnostních podmínek.';
       for (const info of rows) {
         const line = document.createElement('p');
         line.style.cssText = 'border-bottom:1px solid #425875;padding:.5rem 0';
@@ -447,6 +456,161 @@
       lockList.append(line);
     }
     if (!lockDialog.open) lockDialog.showModal();
+  });
+
+
+  // PWA_STAGE4B_METADATA_EDITOR_V1
+  // Available after match results; modifies ONLY tournaments.name/date/location.
+  const metadataMenuButton = document.createElement('button');
+  metadataMenuButton.type = 'button';
+  metadataMenuButton.textContent = '✏️ Upravit základní údaje';
+  metadataMenuButton.title = 'Změnit název, datum a místo i během turnaje';
+  settingsMenu.insertBefore(metadataMenuButton, editMenuButton);
+  const metaDialog = document.createElement('dialog');
+  metaDialog.setAttribute('aria-label', 'Upravit základní údaje turnaje');
+  metaDialog.style.cssText = 'max-width:min(94vw,34rem);width:100%;background:#17263a;color:#e4ecf7;border:1px solid #536e8e;border-radius:.65rem;padding:1.2rem;box-shadow:0 12px 40px #0009';
+  const metaTitle = document.createElement('h2');
+  metaTitle.textContent = 'Upravit základní údaje';
+  const metaDescription = document.createElement('p');
+  metaDescription.textContent = 'Název, datum a místo lze změnit i během rozehraného turnaje. Skupiny, pravidla, výsledky a rozlosování zůstanou beze změny.';
+  const metaForm = document.createElement('form');
+  metaForm.noValidate = true;
+  const makeMetaField = (labelText, type, maximum) => {
+    const wrapper = document.createElement('label');
+    wrapper.style.cssText = 'display:block;margin:.7rem 0';
+    wrapper.textContent = labelText;
+    const input = document.createElement('input');
+    input.type = type;
+    if (maximum) input.maxLength = maximum;
+    input.required = type !== 'text' || labelText !== 'Místo konání';
+    input.style.cssText = 'display:block;box-sizing:border-box;width:100%;padding:.55rem;margin-top:.25rem';
+    wrapper.append(input);
+    metaForm.append(wrapper);
+    return input;
+  };
+  const metaName = makeMetaField('Název turnaje', 'text', 100);
+  const metaDate = makeMetaField('Datum turnaje', 'date');
+  const metaLocation = makeMetaField('Místo konání', 'text', 150);
+  const metaMessage = document.createElement('p');
+  metaMessage.setAttribute('role','status');
+  const metaButtons = document.createElement('div');
+  metaButtons.style.cssText = 'display:flex;flex-wrap:wrap;gap:.5rem';
+  const metaSave = document.createElement('button');
+  metaSave.type = 'submit'; metaSave.textContent = 'Uložit údaje';
+  const metaCancel = document.createElement('button');
+  metaCancel.type = 'button'; metaCancel.textContent = 'Zavřít';
+  metaCancel.addEventListener('click', () => {if (!metaSave.disabled) metaDialog.close();});
+  metaButtons.append(metaSave, metaCancel);
+  metaForm.append(metaMessage, metaButtons);
+  metaDialog.append(metaTitle,metaDescription,metaForm);
+  document.body.append(metaDialog);
+
+  const patchMetadataPython = String.raw`
+import sqlite3, json, datetime, os
+p='/tmp/st_stage4b_metadata.sqlite'
+name=_st_meta_name
+location=_st_meta_location
+date=_st_meta_date
+if not isinstance(name,str) or not name.strip() or len(name)>100: raise ValueError('Název musí mít 1 až 100 znaků')
+if not isinstance(location,str) or len(location)>150: raise ValueError('Místo může mít nejvýše 150 znaků')
+try:
+    normalized=datetime.datetime.strptime(date,'%Y-%m-%d').strftime('%Y-%m-%d 00:00:00')
+except (ValueError,TypeError):
+    raise ValueError('Neplatné datum')
+con=sqlite3.connect(p)
+try:
+    con.row_factory=sqlite3.Row
+    if con.execute('PRAGMA integrity_check').fetchone()[0]!='ok': raise ValueError('SQLite neprošla kontrolou integrity')
+    source=con.execute('SELECT source_kind,source_tournament_id FROM offline_source').fetchall()
+    ids=con.execute('SELECT local_uuid,server_tournament_id FROM offline_local_identity').fetchall()
+    tournaments=con.execute('SELECT id FROM tournaments').fetchall()
+    if len(source)!=1 or len(ids)!=1 or len(tournaments)!=1 or source[0]['source_kind']!='local' or source[0]['source_tournament_id']!=_st_meta_source_id or tournaments[0]['id']!=_st_meta_source_id or ids[0]['local_uuid']!=_st_meta_uuid or ids[0]['server_tournament_id'] is not None:
+        raise ValueError('Identita turnaje nebo stav importu nesouhlasí')
+    # Full content fingerprints of every other table, including the queue-linked
+    # match IDs, results, brackets and all existing metadata except three fields.
+    tables=[row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
+    def fingerprint():
+        snapshot={}
+        for table in tables:
+            quoted='"'+table.replace('"','""')+'"'
+            rows=[tuple(row) for row in con.execute('SELECT * FROM '+quoted+' ORDER BY rowid')]
+            if table=='tournaments':
+                columns=[r[1] for r in con.execute('PRAGMA table_info('+quoted+')')]
+                skip={columns.index(n) for n in ('name','date','location')}
+                rows=[tuple(v for i,v in enumerate(row) if i not in skip) for row in rows]
+            snapshot[table]=rows
+        return snapshot
+    before=fingerprint()
+    con.execute('BEGIN IMMEDIATE')
+    con.execute('UPDATE tournaments SET name=?,date=?,location=? WHERE id=?',(name.strip(),normalized,location.strip(),_st_meta_source_id))
+    if con.execute('SELECT changes()').fetchone()[0]!=1: raise ValueError('Změna turnaje se neprovedla jednoznačně')
+    if con.execute('PRAGMA foreign_key_check').fetchall(): raise ValueError('SQLite má neplatné reference')
+    if fingerprint()!=before: raise ValueError('Změnily se jiné záznamy než základní údaje')
+    con.commit()
+    if con.execute('PRAGMA integrity_check').fetchone()[0]!='ok': raise ValueError('Upravená SQLite neprošla kontrolou')
+except BaseException:
+    con.rollback()
+    raise
+finally:
+    con.close()
+'OK'
+`;
+  let editingMetadata = false;
+  metadataMenuButton.addEventListener('click', () => {
+    closeSettingsMenu();
+    if (editingMetadata || !hasTournament || latestData?.source?.source_kind !== 'local') return;
+    const tournament = latestData.tournaments?.[0];
+    if (!tournament) return;
+    metaName.value = tournament.name || '';
+    metaDate.value = String(tournament.date||'').slice(0,10);
+    metaLocation.value = tournament.location || '';
+    metaMessage.textContent = '';
+    if (!metaDialog.open) metaDialog.showModal();
+  });
+  metaForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (editingMetadata) return;
+    const name=metaName.value.trim(), date=metaDate.value, locationValue=metaLocation.value.trim();
+    if (!name || name.length>100 || !/^\d{4}-\d{2}-\d{2}$/.test(date) || locationValue.length>150) {
+      metaMessage.textContent='❌ Vyplň platný název, datum a místo (max. 150 znaků).';return;
+    }
+    editingMetadata=true; metaSave.disabled=true; metaCancel.disabled=true;
+    let committed=false;
+    try {
+      const previous=await getCopy();
+      if (!previous || previous.sourceKind!=='local' || !previous.localUuid || previous.localImportedTournamentId)
+        throw new Error('Údaje lze měnit jen u dosud nesynchronizovaného lokálního turnaje.');
+      const previousBytes=previous.bytes instanceof ArrayBuffer ? new Uint8Array(previous.bytes) :
+        ArrayBuffer.isView(previous.bytes) ? new Uint8Array(previous.bytes.buffer,previous.bytes.byteOffset,previous.bytes.byteLength) : null;
+      if (!previousBytes || previousBytes.length<1000) throw new Error('Lokální SQLite nebyla nalezena.');
+      if (!window.confirm('Uložit nové základní údaje turnaje? Výsledky, hráči ani rozlosování se nezmění.')) return;
+      metaMessage.textContent='Kontroluji SQLite a připravuji změny…';
+      const py=await getRuntime();
+      py.FS.writeFile('/tmp/st_stage4b_metadata.sqlite',previousBytes);
+      const args={_st_meta_name:name,_st_meta_date:date,_st_meta_location:locationValue,
+        _st_meta_uuid:previous.localUuid,_st_meta_source_id:previous.sourceId};
+      for(const [key,value] of Object.entries(args)) py.globals.set(key,value);
+      try {await py.runPythonAsync(patchMetadataPython);}
+      finally {for(const key of Object.keys(args))py.globals.delete(key);}
+      const newBytes=py.FS.readFile('/tmp/st_stage4b_metadata.sqlite').slice().buffer;
+      const newTime=new Date(Date.now()+1).toISOString();
+      const next={...previous,bytes:newBytes,byteLength:newBytes.byteLength,
+        savedAt:newTime===previous.savedAt ? new Date(Date.now()+1000).toISOString() : newTime};
+      await replaceLocalTournamentMetadataCopy(previous,next);
+      committed=true;
+      metaMessage.textContent='✅ Údaje uloženy. Obnovuji zobrazení…';
+      try {
+        await readAndDisplay(newBytes);
+        await updateSavedLabel();
+        metaMessage.textContent='✅ Základní údaje uloženy. Výsledky a skupiny zůstaly zachované.';
+      }catch(refreshError){
+        console.error('PWA stage 4B – refresh',refreshError);
+        metaMessage.textContent='✅ Údaje jsou uloženy. Obnovení obrazovky selhalo, proveď F5.';
+      }
+    } catch (error) {
+      console.error('PWA stage 4B – metadata save',error);
+      metaMessage.textContent=committed ? '✅ Údaje jsou uloženy, ale zobrazení selhalo. Proveď F5.' : '❌ '+(error.message||String(error));
+    } finally {editingMetadata=false;metaSave.disabled=false;metaCancel.disabled=false;}
   });
 
   addEventListener("offline:tournament-data", onData);
