@@ -949,10 +949,10 @@ finally:
     if (!hasTournament || latestData?.source?.source_kind !== 'local') return;
     optionsButtons.replaceChildren();
     if (!hasRealResult(latestData)) {
-      optionsDescription.textContent = 'Turnaj ještě nemá odehraný zápas.';
-      addEditOption('Kompletní nastavení',
-        'Hráči, skupiny, základní údaje a pravidla turnaje.',
-        () => openSettings());
+      // Before the first result the full editor is the only edit option.
+      // Skip the redundant intermediate menu.
+      openSettings();
+      return;
     } else {
       optionsDescription.textContent =
         'Turnaj už má výsledky. Dostupné jsou jen bezpečné úpravy.';

@@ -256,7 +256,7 @@ result
       const preview = previewFromQueue(copy, ops);
       const queueJSON = JSON.stringify(preview);
       if (new Blob([queueJSON]).size > 256 * 1024) throw new Error('Fronta překračuje povolený limit.');
-      if (!window.confirm(`UKONČIT lokální turnaj a přenést jej na ${destination} server?\n\n${matches.length} dokončených pozic (z toho ${realMatches.length} skutečných zápasů), ${ops.length} výsledků${recoveredFromSQLite ? ' (obnovených ze SQLite)' : ''}.${isProduction ? "\nTurnaj se uloží do hlavní databáze." : "\nProdukční databáze se nemění."}`)) {
+      if (!window.confirm('Opravdu ukončit turnaj a uložit jej na server?')) {
         status.textContent = 'Ukončení zrušeno. Lokální data zůstávají uložená.';
         return;
       }
