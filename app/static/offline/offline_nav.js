@@ -376,6 +376,79 @@
       update();
     } catch (error) { console.warn("Navigace nemůže přečíst uložený turnaj:", error); }
   }
+  // PWA_STAGE4A_GROUP_LOCK_INSPECTOR_V1
+  // Read-only classification. No SQLite, IDB, sync queue, or match engine writes.
+  const lockMenuButton = document.createElement('button');
+  lockMenuButton.type = 'button';
+  lockMenuButton.textContent = '🔒 Stav skupin';
+  lockMenuButton.title = 'Etapa 4: zobrazit, které skupiny už mají výsledky';
+  settingsMenu.insertBefore(lockMenuButton, deleteMenuButton);
+  const lockDialog = document.createElement('dialog');
+  lockDialog.className = 'offline-group-lock-dialog';
+  lockDialog.setAttribute('aria-label', 'Stav skupin turnaje');
+  lockDialog.style.cssText = 'max-width:min(94vw,35rem);max-height:85vh;overflow:auto;background:#17263a;color:#e4ecf7;border:1px solid #536e8e;border-radius:.65rem;padding:1.2rem;box-shadow:0 12px 40px #0009';
+  const lockHeading = document.createElement('h2');
+  lockHeading.textContent = 'Stav skupin – etapa 4';
+  const lockDescription = document.createElement('p');
+  lockDescription.textContent = 'Zatím pouze kontrolní náhled. Skupiny se nemění a ukládání rozehraného turnaje zůstává uzamčeno.';
+  const lockList = document.createElement('div');
+  const lockClose = document.createElement('button');
+  lockClose.type = 'button';
+  lockClose.textContent = 'Zavřít';
+  lockClose.addEventListener('click', () => lockDialog.close());
+  lockDialog.append(lockHeading, lockDescription, lockList, lockClose);
+  document.body.append(lockDialog);
+
+  function inspectGroupLocks(data) {
+    if (!data || !Array.isArray(data.groups) || !Array.isArray(data.matches) ||
+        !Array.isArray(data.players) || !Array.isArray(data.match_results)) {
+      throw new Error('Údaje turnaje nejsou kompletní; nelze bezpečně určit zamčené skupiny.');
+    }
+    const mainGroups = data.groups.filter(g => !g.is_consolation);
+    const resultIds = new Set(data.match_results.map(r => r.match_id));
+    // Any playoff participation or group_seed assignment is a conservative lock:
+    // the tournament engine may already have propagated a finished group's players.
+    const playoffPlayerIds = new Set(data.matches.filter(m => m.bracket_id != null)
+      .flatMap(m => [m.player_a_id, m.player_b_id]).filter(id => id != null));
+    return mainGroups.map(g => {
+      const players = data.players.filter(p => p.group_id === g.id);
+      const groupMatches = data.matches.filter(m => m.group_id === g.id);
+      const realResults = groupMatches.filter(m => resultIds.has(m.id) ||
+        (m.is_finished && m.player_a_id != null && m.player_b_id != null)).length;
+      const advanced = Boolean(g.is_finished || players.some(p =>
+        p.group_seed || playoffPlayerIds.has(p.id)));
+      // Do not call this definitely safe to edit until the SQLite editor exists.
+      return {name:g.name, count:realResults, locked:realResults > 0 || advanced,
+        cause:realResults > 0 ? `${realResults} odehraných zápasů` :
+          advanced ? 'skupina dokončena / návaznost na playoff' :
+          'zatím bez výsledků – kandidát pro budoucí editaci'};
+    });
+  }
+  lockMenuButton.addEventListener('click', () => {
+    closeSettingsMenu();
+    lockList.replaceChildren();
+    try {
+      if (latestData?.source?.source_kind !== 'local') {
+        throw new Error('Přehled je určen pouze pro lokálně vytvořené turnaje.');
+      }
+      const rows = inspectGroupLocks(latestData);
+      if (!rows.length) throw new Error('Turnaj neobsahuje základní skupiny.');
+      for (const info of rows) {
+        const line = document.createElement('p');
+        line.style.cssText = 'border-bottom:1px solid #425875;padding:.5rem 0';
+        const strong = document.createElement('strong');
+        strong.textContent = `${info.locked ? '🔒' : '🔓'} ${info.name}: `;
+        line.append(strong, document.createTextNode(info.cause));
+        lockList.append(line);
+      }
+    } catch (error) {
+      const line = document.createElement('p');
+      line.textContent = error.message || String(error);
+      lockList.append(line);
+    }
+    if (!lockDialog.open) lockDialog.showModal();
+  });
+
   addEventListener("offline:tournament-data", onData);
   addEventListener("offline:tournament-created", onData);
   addEventListener("offline:tournament-removed", () => {
