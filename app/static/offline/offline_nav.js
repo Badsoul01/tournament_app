@@ -639,7 +639,11 @@ finally:
   const geClose = document.createElement('button');
   geClose.type = 'button'; geClose.textContent = 'Zavřít';
   geClose.style.marginLeft = '.6rem';
-  geClose.addEventListener('click', () => {if (!geSubmit.disabled) geDialog.close();});
+  geClose.addEventListener('click', () => {
+    if (geWorking || geSubmit.disabled) return;
+    geDialog.close();
+    route('groups');
+  });
   geForm.append(geAreas, geStatus, geSubmit, geClose);
   geDialog.append(geTitle, geInfo, geForm);
   document.body.append(geDialog);
@@ -854,7 +858,12 @@ finally:
         ? group.players.map(p => p.name)
         : (geAssignments.get(group.id) || []).map(p => p.name);
     }
-    if(!window.confirm('Uložit přesuny hráčů mezi neodehranými skupinami? ID a počet zápasů zůstanou zachované.'))return;
+    if (!window.confirm('Uložit změny v neodehraných skupinách?')) {
+      // Cancel means discard the unsaved swap draft and return to groups.
+      geDialog.close();
+      route('groups');
+      return;
+    }
     geWorking=true;geSubmit.disabled=true;geClose.disabled=true;
     let committed=false;
     try {
@@ -884,7 +893,12 @@ finally:
       await replaceLocalTournamentGroupsCopy(previous,next);
       committed=true;
       geStatus.textContent='✅ Přesuny uloženy. Obnovuji náhled…';
-      try{await readAndDisplay(bytes);await updateSavedLabel();geStatus.textContent='✅ Přesuny uloženy; zápasy i výsledky zachovány.';}
+      try{
+        await readAndDisplay(bytes);
+        await updateSavedLabel();
+        geDialog.close();
+        route('groups');
+      }
       catch(err){console.error('[PWA GROUP EDIT REFRESH]',err);geStatus.textContent='✅ Uloženo, ale zobrazení selhalo. Proveď F5.';}
     }catch(err){console.error('[PWA GROUP EDIT]',err);geStatus.textContent=committed?'✅ Uloženo, ale zobrazení selhalo. Proveď F5.':'❌ '+(err.message||String(err));}
     finally{geWorking=false;geSubmit.disabled=false;geClose.disabled=false;}
