@@ -88,7 +88,7 @@
   });
   editMenuButton.addEventListener("click", () => {
     closeSettingsMenu();
-    openSettings();
+    openEditOptions();
   });
   let deletingTournament = false;
   deleteMenuButton.addEventListener('click', async () => {
@@ -285,11 +285,11 @@
     }
     if (workspace) workspace.hidden = hasTournament && current !== "" && current !== "settings";
     if (creator) creator.hidden = hasTournament ? current !== "settings" : false;
-    const canEdit = latestData?.source?.source_kind === "local" && !hasRealResult(latestData);
+    const canEdit = latestData?.source?.source_kind === "local";
     editMenuButton.disabled = !canEdit;
-    deleteMenuButton.disabled = deletingTournament || !hasTournament || latestData?.source?.source_kind !== "local";
-    editMenuButton.title = canEdit ? "Upravit hráče, skupiny a pravidla" :
-      "Úpravy jsou po prvním výsledku nebo u importovaného turnaje uzamčené";
+    deleteMenuButton.disabled = deletingTournament || !hasTournament || !canEdit;
+    editMenuButton.title = canEdit ? "Otevřít dostupné možnosti úprav turnaje" :
+      "Úpravy jsou dostupné pouze pro lokálně vytvořený turnaj";
     if (staging) staging.hidden = !hasTournament || current !== "results";
     if (matchForm) matchForm.hidden = !hasTournament || !["groups", "playoff", "consolation"].includes(current);
     if (finish) {
@@ -903,6 +903,72 @@ finally:
     }catch(err){console.error('[PWA GROUP EDIT]',err);geStatus.textContent=committed?'✅ Uloženo, ale zobrazení selhalo. Proveď F5.':'❌ '+(err.message||String(err));}
     finally{geWorking=false;geSubmit.disabled=false;geClose.disabled=false;}
   });
+
+  // PWA_STAGE4_CONTEXT_MENU_V1
+  // Existing editors and save logic stay unchanged. Only the navigation changes.
+  metadataMenuButton.remove();
+  groupEditButton.remove();
+  lockMenuButton.remove();
+
+  const editOptionsDialog = document.createElement('dialog');
+  editOptionsDialog.setAttribute('aria-label', 'Dostupné úpravy turnaje');
+  editOptionsDialog.style.cssText =
+    'max-width:min(94vw,27rem);width:100%;background:#17263a;color:#e4ecf7;' +
+    'border:1px solid #536e8e;border-radius:.65rem;padding:1.2rem;box-shadow:0 12px 40px #0009';
+  const optionsTitle = document.createElement('h2');
+  optionsTitle.textContent = 'Upravit turnaj';
+  const optionsDescription = document.createElement('p');
+  const optionsButtons = document.createElement('div');
+  optionsButtons.style.cssText = 'display:grid;gap:.55rem;margin:1rem 0';
+  const optionsClose = document.createElement('button');
+  optionsClose.type = 'button';
+  optionsClose.textContent = 'Zavřít';
+  optionsClose.addEventListener('click', () => editOptionsDialog.close());
+  editOptionsDialog.append(optionsTitle, optionsDescription, optionsButtons, optionsClose);
+  document.body.append(editOptionsDialog);
+
+  function addEditOption(label, description, action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.style.cssText = 'text-align:left;padding:.75rem;border-radius:.4rem;' +
+      'border:1px solid #536e8e;background:#24374f;color:#e4ecf7;cursor:pointer;font:inherit';
+    const caption = document.createElement('strong');
+    caption.textContent = label;
+    const hint = document.createElement('small');
+    hint.textContent = description;
+    hint.style.cssText = 'display:block;margin-top:.25rem;color:#bacade';
+    button.append(caption, hint);
+    button.addEventListener('click', () => {
+      editOptionsDialog.close();
+      action();
+    });
+    optionsButtons.append(button);
+  }
+
+  function openEditOptions() {
+    if (!hasTournament || latestData?.source?.source_kind !== 'local') return;
+    optionsButtons.replaceChildren();
+    if (!hasRealResult(latestData)) {
+      optionsDescription.textContent = 'Turnaj ještě nemá odehraný zápas.';
+      addEditOption('Kompletní nastavení',
+        'Hráči, skupiny, základní údaje a pravidla turnaje.',
+        () => openSettings());
+    } else {
+      optionsDescription.textContent =
+        'Turnaj už má výsledky. Dostupné jsou jen bezpečné úpravy.';
+      addEditOption('Základní údaje',
+        'Název, datum a místo konání.',
+        () => metadataMenuButton.click());
+      // The 4C2 writer currently supports swaps only; one free group is not enough.
+      const unlocked = geLocks(latestData).filter(group => !group.locked);
+      if (unlocked.length >= 2) {
+        addEditOption('Neodehrané skupiny',
+          'Vyměnit hráče mezi odemčenými skupinami.',
+          () => groupEditButton.click());
+      }
+    }
+    if (!editOptionsDialog.open) editOptionsDialog.showModal();
+  }
 
   addEventListener("offline:tournament-data", onData);
   addEventListener("offline:tournament-created", onData);
