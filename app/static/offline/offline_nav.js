@@ -18,7 +18,24 @@
     .offline-nav-note { color:#9bacc4; text-align:center; font-size:.88rem; margin:.2rem 0 .8rem; }
     .offline-start-intro { display:none !important; }
     .offline-home-status { text-align:center; }
-    .offline-nav a[data-offline-page="settings"] { margin-left:.3rem; }
+    .offline-nav-settings { position:relative; margin-left:.3rem; }
+    .offline-settings-trigger { color:#cbd8e9; background:transparent; border:0;
+      padding:.35rem .65rem; cursor:pointer; font:inherit; font-size:1.35rem;
+      line-height:1.2; border-radius:.4rem; }
+    .offline-settings-trigger:hover, .offline-settings-trigger:focus-visible,
+    .offline-settings-trigger[aria-expanded="true"] { background:rgba(210,225,245,.14); }
+    .offline-settings-menu { position:absolute; z-index:100; top:calc(100% + .35rem);
+      right:0; width:max-content; min-width:13rem; padding:.35rem;
+      border:1px solid #425875; border-radius:.55rem;
+      background:#17263a; box-shadow:0 12px 26px #0008; }
+    .offline-settings-menu button { display:block; width:100%; padding:.65rem .8rem;
+      text-align:left; color:#e4ecf7; border:0; background:transparent;
+      font:inherit; cursor:pointer; border-radius:.3rem; }
+    .offline-settings-menu button:hover:not(:disabled),
+    .offline-settings-menu button:focus-visible:not(:disabled) { background:#314662; }
+    .offline-settings-menu button:disabled { opacity:.5; cursor:not-allowed; }
+    .offline-settings-menu .offline-settings-delete { color:#ffb5b5; }
+    .offline-settings-menu .offline-settings-delete:disabled { color:#c5a5a5; }
   `;
   document.head.append(style);
   const nav = document.createElement("nav");
@@ -30,8 +47,90 @@
     a.href = base + slug;
     a.textContent = title;
     a.dataset.offlinePage = slug;
+    if (slug === "settings") continue;
     nav.append(a);
   }
+  // Gear menu is a navigation control, not a settings page link.
+  const settingsWrap = document.createElement("div");
+  settingsWrap.className = "offline-nav-settings";
+  const settingsTrigger = document.createElement("button");
+  settingsTrigger.type = "button";
+  settingsTrigger.className = "offline-settings-trigger";
+  settingsTrigger.textContent = "⚙";
+  settingsTrigger.title = "Nastavení turnaje";
+  settingsTrigger.setAttribute("aria-label", "Nastavení turnaje");
+  settingsTrigger.setAttribute("aria-haspopup", "true");
+  settingsTrigger.setAttribute("aria-expanded", "false");
+  const settingsMenu = document.createElement("div");
+  settingsMenu.className = "offline-settings-menu";
+  settingsMenu.id = "offlineSettingsMenu";
+  settingsMenu.hidden = true;
+  settingsTrigger.setAttribute("aria-controls", settingsMenu.id);
+  const editMenuButton = document.createElement("button");
+  editMenuButton.type = "button";
+  editMenuButton.textContent = "✏️ Upravit turnaj";
+  const deleteMenuButton = document.createElement("button");
+  deleteMenuButton.type = "button";
+  deleteMenuButton.className = "offline-settings-delete";
+  deleteMenuButton.textContent = "🗑️ Smazat turnaj";
+  deleteMenuButton.title = "Nevratně odstranit místní turnaj a jeho výsledky";
+  settingsMenu.append(editMenuButton, deleteMenuButton);
+  settingsWrap.append(settingsTrigger, settingsMenu);
+  nav.append(settingsWrap);
+  function closeSettingsMenu() {
+    settingsMenu.hidden = true;
+    settingsTrigger.setAttribute("aria-expanded", "false");
+  }
+  settingsTrigger.addEventListener("click", () => {
+    if (!hasTournament) return;
+    settingsMenu.hidden = !settingsMenu.hidden;
+    settingsTrigger.setAttribute("aria-expanded", String(!settingsMenu.hidden));
+  });
+  editMenuButton.addEventListener("click", () => {
+    closeSettingsMenu();
+    openSettings();
+  });
+  let deletingTournament = false;
+  deleteMenuButton.addEventListener('click', async () => {
+    closeSettingsMenu();
+    if (deletingTournament || !hasTournament || !latestData) return;
+    deletingTournament = true;
+    deleteMenuButton.disabled = true;
+    try {
+      const copy = await getCopy();
+      if (!copy || copy.sourceKind !== 'local' || !copy.localUuid) {
+        throw new Error('Smazání je dostupné pouze pro lokálně vytvořený turnaj.');
+      }
+      const name = latestData.tournaments?.[0]?.name || 'Bez názvu';
+      if (!window.confirm(`Opravdu smazat turnaj „${name}“?\n\n` +
+          'Turnaj, jeho rozlosování a všechny dosud neodeslané výsledky budou trvale odstraněny z tohoto zařízení.\n' +
+          'Nesynchronizovaná data se na server nedostanou.\n\n' +
+          'Tuto akci nelze vrátit.')) return;
+      await deleteLocalTournamentWithQueue(copy);
+      // IDB transaction is complete. A display error must never imply rollback.
+      if (output) output.replaceChildren();
+      window.dispatchEvent(new Event('offline:tournament-removed'));
+      try { await updateSavedLabel(); }
+      catch (refreshError) { console.warn('Turnaj smazán, aktualizace stavu selhala:', refreshError); }
+      const status = $('status');
+      if (status) status.textContent = '✅ Lokální turnaj byl smazán. Serverová data se nezměnila.';
+    } catch (error) {
+      console.error('Smazání lokálního turnaje:', error);
+      window.alert(`Turnaj nebyl smazán: ${error.message || error}`);
+    } finally {
+      deletingTournament = false;
+      deleteMenuButton.disabled = false;
+    }
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (!settingsWrap.contains(event.target)) closeSettingsMenu();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !settingsMenu.hidden) {
+      closeSettingsMenu();
+      settingsTrigger.focus();
+    }
+  });
   const h1 = document.querySelector("h1");
   if (h1) h1.insertAdjacentElement("afterend", nav);
   const notice = document.createElement("p");
@@ -160,6 +259,7 @@
     const current = page();
     nav.hidden = !hasTournament;
     notice.hidden = !hasTournament;
+    if (!hasTournament) closeSettingsMenu();
     for (const link of nav.querySelectorAll("a")) {
       const slug = link.dataset.offlinePage;
       link.hidden = !hasTournament || (slug === "playoff" && latestData && !hasMainPlayoff(latestData))
@@ -185,13 +285,11 @@
     }
     if (workspace) workspace.hidden = hasTournament && current !== "" && current !== "settings";
     if (creator) creator.hidden = hasTournament ? current !== "settings" : false;
-    const settingsLink = nav.querySelector('[data-offline-page="settings"]');
-    if (settingsLink) {
-      const available = latestData?.source?.source_kind === "local" && !hasRealResult(latestData);
-      settingsLink.setAttribute("aria-disabled", String(!available));
-      settingsLink.title = available ? "Zobrazit aktuální nastavení (náhled)" :
-        "Úprava pravidel není dostupná po prvním výsledku nebo u serverové kopie";
-    }
+    const canEdit = latestData?.source?.source_kind === "local" && !hasRealResult(latestData);
+    editMenuButton.disabled = !canEdit;
+    deleteMenuButton.disabled = deletingTournament || !hasTournament || latestData?.source?.source_kind !== "local";
+    editMenuButton.title = canEdit ? "Upravit hráče, skupiny a pravidla" :
+      "Úpravy jsou po prvním výsledku nebo u importovaného turnaje uzamčené";
     if (staging) staging.hidden = !hasTournament || current !== "results";
     if (matchForm) matchForm.hidden = !hasTournament || !["groups", "playoff", "consolation"].includes(current);
     if (finish) {
@@ -240,10 +338,10 @@
     if (!a || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();
     if (!hasTournament) return;
-    if (a.dataset.offlinePage === "settings") { openSettings(); return; }
+    closeSettingsMenu();
     route(a.dataset.offlinePage);
   });
-  addEventListener("popstate", update);
+  addEventListener("popstate", () => { closeSettingsMenu(); update(); });
   if (output) new MutationObserver(update).observe(output, { childList: true });
   if (finish) new MutationObserver(() => {
     if (syncFinishVisibility) return;

@@ -53,6 +53,7 @@ async function saveCopyAndQueue(nextCopy, previousCopy, operation) {
   const queued = {
     request_id: crypto.randomUUID(),
     tournament_id: nextCopy.sourceId,
+    ...(nextCopy.sourceKind === "local" && nextCopy.localUuid ? {localUuid: nextCopy.localUuid} : {}),
     action: "submit_result",
     match_id: operation.match_id,
     sets: operation.sets.map(([a, b]) => [a, b]),
@@ -314,6 +315,74 @@ async function replaceLocalTournamentStructureCopy(previousCopy, nextCopy) {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error || new Error('Chyba IndexedDB při ukládání turnaje.'));
       tx.onabort = () => reject(new Error('Turnaj, obsah SQLite nebo fronta se změnily, případně obsahuje nejednoznačné staré operace. Nic nebylo přepsáno.'));
+    });
+  } finally { idb.close(); }
+}
+
+
+// PWA_SETTINGS_STAGE3_SAFE_LOCAL_DELETE_V1
+// Explicit user cancellation: remove only the active local tournament and its
+// unsubmitted UUID-tagged operations, in one IDB transaction. Legacy pending
+// operations do not identify their owner; refuse rather than guess.
+async function deleteLocalTournamentWithQueue(expectedCopy) {
+  const view = bytes => bytes instanceof ArrayBuffer ? new Uint8Array(bytes) :
+    ArrayBuffer.isView(bytes) ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : null;
+  const equalBytes = (a, b) => {
+    const x = view(a), y = view(b);
+    if (!x || !y || x.length !== y.length) return false;
+    for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
+    return true;
+  };
+  if (!expectedCopy || expectedCopy.sourceKind !== 'local' ||
+      !expectedCopy.localUuid || !Number.isSafeInteger(Number(expectedCopy.sourceId)) ||
+      !view(expectedCopy.bytes) || expectedCopy.byteLength !== view(expectedCopy.bytes).length) {
+    throw new Error('Lokální turnaj nemá ověřitelnou identitu nebo SQLite.');
+  }
+  const idb = await openDB();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = idb.transaction([STORE, OP_STORE], 'readwrite');
+      const copies = tx.objectStore(STORE);
+      const queue = tx.objectStore(OP_STORE);
+      const copyReq = copies.get(COPY_KEY);
+      const opsReq = queue.getAll();
+      let readyCopy = false, readyOps = false, handled = false;
+      let current, operations, deletedCount = 0;
+      const abort = () => { try { tx.abort(); } catch (_) {} };
+      const checkAndDelete = () => {
+        if (!readyCopy || !readyOps || handled) return;
+        handled = true;
+        if (!current || current.sourceKind !== 'local' ||
+            current.localUuid !== expectedCopy.localUuid ||
+            current.sourceId !== expectedCopy.sourceId ||
+            current.savedAt !== expectedCopy.savedAt ||
+            current.byteLength !== expectedCopy.byteLength ||
+            current.localImportedTournamentId !== expectedCopy.localImportedTournamentId ||
+            !equalBytes(current.bytes, expectedCopy.bytes) || !Array.isArray(operations)) {
+          abort(); return;
+        }
+        // A legacy pending result with no UUID might be from THIS tournament,
+        // or an older tournament that reused sourceId=1. Never silently guess.
+        if (operations.some(op => op.status === 'pending' &&
+              (!op.localUuid || op.localUuid !== current.localUuid))) {
+          abort(); return;
+        }
+        // Any tagged operation from the same UUID must be structurally valid.
+        const owned = operations.filter(op => op.localUuid === current.localUuid);
+        if (owned.some(op => op.tournament_id !== current.sourceId ||
+            !['pending', 'synced'].includes(op.status) ||
+            typeof op.request_id !== 'string')) {
+          abort(); return;
+        }
+        deletedCount = owned.length;
+        copies.delete(COPY_KEY);
+        for (const op of owned) queue.delete(op.request_id);
+      };
+      copyReq.onsuccess = () => {current = copyReq.result; readyCopy = true; checkAndDelete();};
+      opsReq.onsuccess = () => {operations = opsReq.result; readyOps = true; checkAndDelete();};
+      tx.oncomplete = () => resolve(deletedCount);
+      tx.onerror = () => reject(tx.error || new Error('Chyba IndexedDB při mazání.'));
+      tx.onabort = () => reject(new Error('Mazání zastaveno: turnaj se změnil nebo fronta obsahuje nejednoznačné starší výsledky. Nic nebylo odstraněno.'));
     });
   } finally { idb.close(); }
 }
