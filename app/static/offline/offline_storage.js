@@ -246,3 +246,74 @@ const deleteCopy = async () => {
   return transact("readwrite", (store) => store.delete(COPY_KEY));
 };
 
+// PWA_SETTINGS_STAGE2_ATOMIC_REPLACE_V2
+// This low-level API is inert until a validated editor explicitly calls it.
+// Compare the complete expected SQLite bytes INSIDE the IDB write transaction;
+// async crypto.subtle.digest must not be awaited inside an IDB transaction.
+async function replaceLocalTournamentStructureCopy(previousCopy, nextCopy) {
+  const toView = bytes => bytes instanceof ArrayBuffer ? new Uint8Array(bytes) :
+    ArrayBuffer.isView(bytes) ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : null;
+  const sameBytes = (a, b) => {
+    const left = toView(a), right = toView(b);
+    if (!left || !right || left.byteLength !== right.byteLength) return false;
+    for (let i = 0; i < left.length; i++) if (left[i] !== right[i]) return false;
+    return true;
+  };
+  const prev = toView(previousCopy?.bytes);
+  const next = toView(nextCopy?.bytes);
+  const sqliteSignature = new Uint8Array([83, 81, 76, 105, 116, 101, 32, 102, 111, 114, 109, 97, 116, 32, 51, 0]);
+  const sqliteHeaderOk = bytes => bytes && bytes.length >= 100 &&
+    sqliteSignature.every((b, i) => bytes[i] === b);
+  if (!previousCopy || !nextCopy ||
+      previousCopy.sourceKind !== 'local' || nextCopy.sourceKind !== 'local' ||
+      previousCopy.localImportedTournamentId || nextCopy.localImportedTournamentId ||
+      typeof previousCopy.localUuid !== 'string' || !previousCopy.localUuid ||
+      previousCopy.localUuid !== nextCopy.localUuid ||
+      previousCopy.sourceId !== nextCopy.sourceId ||
+      !sqliteHeaderOk(prev) || !sqliteHeaderOk(next) ||
+      next.byteLength < 1000 || next.byteLength > 25 * 1024 * 1024 ||
+      previousCopy.byteLength !== prev.byteLength ||
+      nextCopy.byteLength !== next.byteLength ||
+      typeof nextCopy.savedAt !== 'string' || !nextCopy.savedAt ||
+      nextCopy.savedAt === previousCopy.savedAt) {
+    throw new Error('Neplatná náhrada SQLite nebo nesouhlasí identita turnaje.');
+  }
+  const idb = await openDB();
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = idb.transaction([STORE, OP_STORE], 'readwrite');
+      const copies = tx.objectStore(STORE);
+      const operations = tx.objectStore(OP_STORE);
+      const copyRequest = copies.get(COPY_KEY);
+      const opsRequest = operations.getAll();
+      let current, all, copyReady = false, opsReady = false, handled = false;
+      const abort = () => { try { tx.abort(); } catch (_) {} };
+      const attempt = () => {
+        if (!copyReady || !opsReady || handled) return;
+        handled = true;
+        if (!current || current.sourceKind !== 'local' ||
+            current.localImportedTournamentId ||
+            current.sourceId !== previousCopy.sourceId ||
+            current.localUuid !== previousCopy.localUuid ||
+            current.savedAt !== previousCopy.savedAt ||
+            current.byteLength !== previousCopy.byteLength ||
+            !sameBytes(current.bytes, previousCopy.bytes) ||
+            // Legacy queue entries have only tournament_id, no UUID. These
+            // are ambiguous when sourceId is reused, so fail closed.
+            // Future UUID-tagged operations from other tournaments are safe.
+            !Array.isArray(all) || all.some(op =>
+              op.tournament_id === current.sourceId &&
+              (typeof op.localUuid !== 'string' || !op.localUuid ||
+               op.localUuid === current.localUuid))) {
+          abort(); return;
+        }
+        copies.put(nextCopy, COPY_KEY);
+      };
+      copyRequest.onsuccess = () => { current = copyRequest.result; copyReady = true; attempt(); };
+      opsRequest.onsuccess = () => { all = opsRequest.result; opsReady = true; attempt(); };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error('Chyba IndexedDB při ukládání turnaje.'));
+      tx.onabort = () => reject(new Error('Turnaj, obsah SQLite nebo fronta se změnily, případně obsahuje nejednoznačné staré operace. Nic nebylo přepsáno.'));
+    });
+  } finally { idb.close(); }
+}

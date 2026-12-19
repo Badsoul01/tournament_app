@@ -107,10 +107,10 @@
     if (setupHeading) setupHeading.textContent = "Nastavení existujícího turnaje";
     if (previewNotice) previewNotice.hidden = false;
     if (createButton) {
-      createButton.disabled = true;
-      createButton.textContent = "Ukládání změn připravujeme";
+      createButton.disabled = false;
+      createButton.textContent = "Uložit změny turnaje";
     }
-    if (createStatus) createStatus.textContent = "Náhled: nic se neukládá. Vrať se na skupiny, pokud chceš pokračovat v turnaji.";
+    if (createStatus) createStatus.textContent = "Změny se uloží až po stisknutí tlačítka Uložit změny turnaje.";
     return true;
   }
 
